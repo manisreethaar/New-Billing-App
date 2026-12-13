@@ -55,3 +55,7 @@ Turn this on once in the repo: Settings → Pages → Source: **GitHub Actions**
 - Customer list with purchase history and credit (udhaar) tracking
 - GST invoice format, if the shop is GST-registered
 - Optional cloud sync so the owner can see sales on a phone from home
+
+## Product photos
+
+Items show real photos from `public/photos/` (bangle photos supplied by the shop; the rest are free-to-use Unsplash photos). Items with no matching photo show a drawing. Taking a photo of an item in **Items → Take photo** always overrides the stock picture.

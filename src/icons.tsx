@@ -533,8 +533,32 @@ export function Art({ k, size = 48 }: { k: string; size?: number }) {
 }
 
 /** The picture of a product: her own photo if she took one, otherwise the drawing. */
+const PHOTOS: [RegExp, string][] = [
+  [/glass bangle/i, 'bangle-red'],
+  [/plastic bangle/i, 'bangle-green'],
+  [/metal bangle/i, 'bangle-orange'],
+  [/bangle|kada|kappu/i, 'bangle-gold'],
+  [/jimikki|jhumka/i, 'jhumka'],
+  [/stud|earring/i, 'earring'],
+  [/haram|necklace|choker|bridal set/i, 'necklace'],
+  [/key ?chain|ear chain|maatal/i, ''],
+  [/chain/i, 'chain'],
+  [/^ring|\bring\b|rings/i, 'ring'],
+  [/clutch/i, 'clutch'],
+  [/purse|wallet/i, 'purse'],
+  [/nail/i, 'nailpolish'],
+  [/lipstick|cosmetic|makeup/i, 'cosmetics'],
+  [/teddy|toy/i, 'toy'],
+  [/gift|box|pack/i, 'giftbox'],
+  [/vase|showpiece/i, 'showpiece'],
+  [/idol|diya|lamp|pooja/i, 'diya']
+];
+const photoFor = (text: string) => PHOTOS.find(([re]) => re.test(text))?.[1] || '';
+
 export function ProductPic({ item, size = 48 }: { item: Pick<Item, 'name' | 'group' | 'photo' | 'code'>; size?: number }) {
   if (item.photo) return <img className="pic-photo" src={item.photo} alt="" />;
+  const stock = photoFor(item.name) || (artKeyFor(item.name) === 'tag' ? photoFor(item.group) : '');
+  if (stock) return <img className="pic-photo" src={`${import.meta.env.BASE_URL}photos/${stock}.jpg`} alt="" loading="lazy" />;
   const k = artKeyFor(item.name) !== 'tag' ? artKeyFor(item.name) : artKeyFor(item.group);
   // a coded gold piece with no matching drawing shows its code instead
   if (item.code && k === 'tag') return <span className="code-pic" style={{ fontSize: size * 0.42 }}>{item.code}</span>;
