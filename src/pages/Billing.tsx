@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, catInfo, db, dayKey, groupOrder, rupees, saveBill, type Bill, type BillLine, type Category, type Item, type PayMode } from '../db';
+import { CATEGORIES, catInfo, cleanCode, db, dayKey, groupOrder, rupees, saveBill, suggestedPrice, type Bill, type BillLine, type Category, type Item, type PayMode } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Keypad, Modal, QrImage, Stepper, upiLink } from '../components/ui';
 import { PrintReceipt, shareWhatsApp } from '../components/Receipt';
-import { Art, CATEGORY_ART, Icon, ProductPic } from '../icons';
+import { Art, CATEGORY_ART, Icon, ProductPic, artKeyFor } from '../icons';
 
 interface Cart {
   id: number;
@@ -39,6 +39,8 @@ export default function Billing() {
   const [showCartMobile, setShowCartMobile] = useState(false);
 
   const [customOpen, setCustomOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [priceItem, setPriceItem] = useState<Item | null>(null);
   const [editLine, setEditLine] = useState<BillLine | null>(null);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [payMode, setPayMode] = useState<PayMode | null>(null);
@@ -69,10 +71,13 @@ export default function Billing() {
   // what the shelf shows, already split into titled sections
   const sections = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const byPrice = (a: Item, b: Item) => (b.fav || 0) - (a.fav || 0) || a.price - b.price;
+    // gold: cheapest first; fancy: the order of the shop display (bangles, chain, band, clip...)
+    const byPrice = (a: Item, b: Item) =>
+      (b.fav || 0) - (a.fav || 0) || (a.category === 'fancy' && b.category === 'fancy' ? (a.id || 0) - (b.id || 0) : a.price - b.price);
     if (s) {
-      const hits = items.filter((i) => i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s));
-      return [{ title: hits.length ? `Results for “${q.trim()}”` : '', list: hits.sort(byPrice) }];
+      const hits = items.filter((i) => i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s) || (i.code || '').toLowerCase().includes(s));
+      hits.sort((a, b) => Number((b.code || '').toLowerCase() === s) - Number((a.code || '').toLowerCase() === s) || byPrice(a, b));
+      return [{ title: hits.length ? `Results for “${q.trim()}”` : '', list: hits }];
     }
     if (tab === 'popular') {
       const list = [...items].sort((a, b) => (b.fav || 0) - (a.fav || 0) || (b.sold || 0) - (a.sold || 0)).slice(0, 24);
@@ -97,6 +102,8 @@ export default function Billing() {
   };
 
   const addItem = (it: Item) => addLine({ itemId: it.id, name: it.name, category: it.category, price: it.price, qty: 1 });
+  // Fancy prices change from piece to piece, so ask the price; everything else is one tap
+  const onTile = (it: Item) => (it.category === 'fancy' ? setPriceItem(it) : addItem(it));
 
   const changeQty = (key: string, qty: number) =>
     updateCart((c) => ({ ...c, lines: c.lines.map((l) => (l.key === key ? { ...l, qty } : l)) }));
@@ -265,13 +272,24 @@ export default function Billing() {
           )}
 
           <div className="shelf">
-            <button className="tag tag-custom" onClick={() => setCustomOpen(true)}>
-              <span className="tag-pic">
-                <Icon name="keypad" size={34} />
-              </span>
-              <span className="tag-name">{t('Type price')}</span>
-              <span className="tag-note">For any item not listed here</span>
-            </button>
+            <div className="actions-row">
+              {(tab === 'gold' || tab === 'popular') && !q && (
+                <button className="tag tag-custom tag-code" onClick={() => setCodeOpen(true)}>
+                  <span className="tag-pic">
+                    <Icon name="code" size={30} />
+                  </span>
+                  <span className="tag-name">Sales code</span>
+                  <span className="tag-note">Type the code, like AX</span>
+                </button>
+              )}
+              <button className="tag tag-custom" onClick={() => setCustomOpen(true)}>
+                <span className="tag-pic">
+                  <Icon name="keypad" size={30} />
+                </span>
+                <span className="tag-name">{t('Type price')}</span>
+                <span className="tag-note">Any item not listed</span>
+              </button>
+            </div>
             {sections.map((sec) => (
               <div className="shelf-sec" key={sec.title}>
                 {sec.title && <h3 className="shelf-title">{sec.title}</h3>}
@@ -280,8 +298,9 @@ export default function Billing() {
                     const n = qtyInCart(it.id);
                     const ci = catInfo(it.category);
                     return (
-                      <button key={it.id} className="tag" style={{ '--c': ci.color, '--tint': ci.tint } as any} onClick={() => addItem(it)}>
+                      <button key={it.id} className="tag" style={{ '--c': ci.color, '--tint': ci.tint } as any} onClick={() => onTile(it)}>
                         <span className="tag-hole" />
+                        {it.code && artKeyFor(it.name) !== 'tag' && <span className="code-chip">{it.code}</span>}
                         {n > 0 && <span className="badge">{n}</span>}
                         {it.fav ? (
                           <span className="tag-star" aria-label="starred">
@@ -289,7 +308,7 @@ export default function Billing() {
                           </span>
                         ) : null}
                         <span className="tag-pic">
-                          <ProductPic item={it} size={52} />
+                          <ProductPic item={it} size={64} />
                         </span>
                         <span className="tag-name">{it.name}</span>
                         <span className="tag-price">₹{it.price}</span>
@@ -400,6 +419,26 @@ export default function Billing() {
       </button>
 
       {/* ---------------- popups ---------------- */}
+      {codeOpen && (
+        <CodeModal
+          items={allItems || []}
+          onClose={() => setCodeOpen(false)}
+          onAdd={(l) => {
+            addLine(l);
+            setCodeOpen(false);
+          }}
+        />
+      )}
+      {priceItem && (
+        <PriceModal
+          item={priceItem}
+          onClose={() => setPriceItem(null)}
+          onAdd={(price, qty) => {
+            addLine({ itemId: priceItem.id, name: priceItem.name, category: priceItem.category, price, qty });
+            setPriceItem(null);
+          }}
+        />
+      )}
       {customOpen && (
         <CustomItemModal
           defaultCat={tab === 'popular' ? 'fancy' : tab}
@@ -496,6 +535,177 @@ export default function Billing() {
 }
 
 /* ================= popups ================= */
+
+/** Fancy items: tap the item, confirm or type the price, add. */
+function PriceModal({ item, onClose, onAdd }: { item: Item; onClose: () => void; onAdd: (price: number, qty: number) => void }) {
+  const start = suggestedPrice(item);
+  const [price, setPrice] = useState(String(start));
+  const [qty, setQty] = useState(1);
+  const [fresh, setFresh] = useState(true); // the first key typed replaces the suggested price
+  const p = parseFloat(price) || 0;
+  const ci = catInfo(item.category);
+  const chips = [...new Set([...(item.prices || []), item.price])].slice(0, 5);
+  return (
+    <Modal title={item.name} onClose={onClose}>
+      <div className="price-head" style={{ '--c': ci.color, '--tint': ci.tint } as any}>
+        <span className="pic">
+          <ProductPic item={item} size={48} />
+        </span>
+        <div>
+          <b>Price for one</b>
+          <small>Type a new price or tap one below</small>
+        </div>
+      </div>
+      <div className="quick">
+        {chips.map((c) => (
+          <button key={c} className={'chip big' + (p === c ? ' on' : '')} onClick={() => { setPrice(String(c)); setFresh(false); }}>
+            ₹{c}
+          </button>
+        ))}
+      </div>
+      <div className="display">₹ {price || '0'}</div>
+      <Keypad
+        value={price}
+        onChange={(v) => {
+          if (fresh) {
+            setFresh(false);
+            setPrice(v.length > price.length ? v.slice(price.length) : '');
+          } else setPrice(v);
+        }}
+      />
+      <div className="qty-row">
+        <span>{t('Qty')}</span>
+        <Stepper value={qty} onChange={setQty} />
+      </div>
+      <button className="btn big primary full" disabled={p <= 0} onClick={() => onAdd(p, qty)}>
+        {t('Add')} ₹{p * qty}
+      </button>
+    </Modal>
+  );
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+/** Gold covering: type the 2 to 3 letter sales code written on the piece. */
+function CodeModal({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (l: Omit<BillLine, 'key'>) => void }) {
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'code' | 'price'>('code');
+  const [price, setPrice] = useState('');
+  const [fresh, setFresh] = useState(true);
+  const [qty, setQty] = useState(1);
+  const [remember, setRemember] = useState(true);
+  const match = code ? items.find((i) => i.code === code) : undefined;
+  const p = parseFloat(price) || 0;
+  const lineName = (it?: Item) => (it && !it.name.toUpperCase().includes(code) ? `${it.name} ${code}` : it?.name || `Gold ${code}`);
+
+  const type = (k: string) => setCode((c) => cleanCode(c + k));
+  useEffect(() => {
+    if (step !== 'code') return;
+    const h = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (/^[a-zA-Z0-9]$/.test(e.key)) type(e.key);
+      else if (e.key === 'Backspace') setCode((c) => c.slice(0, -1));
+      else if (e.key === 'Enter') document.getElementById('code-go')?.click();
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [step]);
+
+  const addMatched = () => match && onAdd({ itemId: match.id, name: lineName(match), category: 'gold', price: suggestedPrice(match), qty });
+  const goPrice = () => {
+    setPrice(match ? String(suggestedPrice(match)) : '');
+    setFresh(true);
+    setStep('price');
+  };
+  const addTyped = async () => {
+    let itemId = match?.id;
+    if (!match && remember) {
+      itemId = await db.items.add({ name: `Gold ${code}`, category: 'gold', group: 'Sales codes', code, price: p, active: 1, sold: 0 });
+    }
+    onAdd({ itemId, name: lineName(match), category: 'gold', price: p, qty });
+  };
+
+  return (
+    <Modal title="Sales code" onClose={onClose}>
+      {step === 'code' ? (
+        <>
+          <div className="code-display">{code || <span className="ph">Type the code on the tag</span>}</div>
+          <div className="letters">
+            {LETTERS.map((l) => (
+              <button key={l} className="letter" onClick={() => type(l)}>
+                {l}
+              </button>
+            ))}
+            <button className="letter wide" onClick={() => setCode((c) => c.slice(0, -1))} aria-label="Delete last letter">
+              <Icon name="back" size={20} />
+            </button>
+          </div>
+          {match && (
+            <div className="code-match" style={{ '--c': catInfo('gold').color } as any}>
+              <span className="pic">
+                <ProductPic item={match} size={34} />
+              </span>
+              <div style={{ flex: 1 }}>
+                <b>{match.name}</b>
+                <div>₹{suggestedPrice(match)}</div>
+              </div>
+              <Stepper value={qty} onChange={setQty} />
+            </div>
+          )}
+          {code && !match && <div className="code-match new">New code. Enter its price on the next screen.</div>}
+          <div className="row-btns">
+            {match ? (
+              <>
+                <button className="btn big ghost" onClick={goPrice}>
+                  Change price
+                </button>
+                <button id="code-go" className="btn big primary" onClick={addMatched}>
+                  {t('Add')} ₹{suggestedPrice(match) * qty}
+                </button>
+              </>
+            ) : (
+              <button id="code-go" className="btn big primary" disabled={!code} onClick={goPrice}>
+                Next: price
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="code-display" style={{ minHeight: 64, fontSize: '2rem' }}>{code}</div>
+          <div className="display">₹ {price || '0'}</div>
+          <Keypad
+            value={price}
+            onChange={(v) => {
+              if (fresh) {
+                setFresh(false);
+                setPrice(v.length > price.length ? v.slice(price.length) : '');
+              } else setPrice(v);
+            }}
+          />
+          <div className="qty-row">
+            <span>{t('Qty')}</span>
+            <Stepper value={qty} onChange={setQty} />
+          </div>
+          {!match && (
+            <label className="check">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember {code} and this price for next time
+            </label>
+          )}
+          <div className="row-btns">
+            <button className="btn big ghost" onClick={() => setStep('code')}>
+              <Icon name="back" size={20} /> Code
+            </button>
+            <button className="btn big primary" disabled={p <= 0} onClick={addTyped}>
+              {t('Add')} ₹{p * qty}
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
 
 function CustomItemModal({
   defaultCat,

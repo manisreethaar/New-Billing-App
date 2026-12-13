@@ -13,6 +13,8 @@ export interface Item {
   active: 0 | 1;
   sold?: number; // how many times sold (used to sort popular items first)
   photo?: string; // small JPEG data URL taken with the tablet camera
+  code?: string; // sales code written on gold covering pieces, e.g. "AX" or "CXX"
+  prices?: number[]; // recently used prices, newest first (for quick price buttons)
 }
 
 export interface BillLine {
@@ -66,6 +68,9 @@ class ShopDB extends Dexie {
       bills: '++id, &billNo, createdAt, day, status, customerPhone',
       expenses: '++id, createdAt, day',
       settings: 'key'
+    });
+    this.version(2).stores({
+      items: '++id, category, group, active, name, code'
     });
   }
 }
@@ -129,7 +134,10 @@ export async function saveBill(bill: Omit<Bill, 'id' | 'billNo'>): Promise<Bill>
     for (const l of bill.lines) {
       if (l.itemId) {
         const it = await db.items.get(l.itemId);
-        if (it) await db.items.update(l.itemId, { sold: (it.sold || 0) + l.qty });
+        if (it) {
+          const prices = [l.price, ...(it.prices || []).filter((p) => p !== l.price)].slice(0, 4);
+          await db.items.update(l.itemId, { sold: (it.sold || 0) + l.qty, prices });
+        }
       }
     }
     return full;
@@ -147,15 +155,8 @@ export const CATALOG: [Category, string, [string, number][]][] = [
   ['gold', 'Bridal & Temple', [['Netti Chutti', 200], ['Hip Chain (Oddiyanam)', 500], ['Jada Billai', 350], ['Bridal Set', 1500]]],
   ['gold', 'Anklets & Metti', [['Kolusu', 300], ['Metti', 80]]],
   ['gold', 'Nose Pins', [['Nose Pin', 60], ['Nose Ring', 80]]],
-  ['fancy', 'Bangles', [['Glass Bangles A Grade', 60], ['Glass Bangles B Grade', 40], ['Glass Bangles C Grade', 30], ['Bridal Glass Bangles', 150], ['Metal Bangles', 80], ['Metal Bangle Set', 150], ['Plastic Bangles', 30], ['Kids Plastic Bangles', 20]]],
-  ['fancy', 'Bindi & Kumkum', [['Bindi Small', 10], ['Bindi Fancy', 20], ['Bindi Box', 30], ['Kumkum', 15], ['Sindoor', 20]]],
-  ['fancy', 'Hair Accessories', [['Hair Band', 30], ['Hair Clip', 20], ['Banana Clip', 40], ['Claw Clip', 50], ['Rubber Bands', 10], ['Hair Pins', 10]]],
-  ['fancy', 'Earrings', [['Fancy Earring', 50], ['Fancy Jhumka', 70], ['Oxidised Earring', 80], ['Kids Earring', 30]]],
-  ['fancy', 'Chains & Pendants', [['Fancy Chain', 80], ['Black Thread Chain', 40], ['Fancy Pendant', 60]]],
-  ['fancy', 'Rings', [['Fancy Ring', 30], ['Toe Ring', 40]]],
-  ['fancy', 'Bags & Clutches', [['Clutch', 250], ['Purse', 150], ['Pouch', 60]]],
-  ['fancy', 'Cosmetics', [['Kajal', 40], ['Lipstick', 60], ['Nail Polish', 30], ['Face Powder', 50], ['Mirror', 30]]],
-  ['fancy', 'Daily Needs', [['Safety Pins', 10], ['Comb', 20]]],
+  // Fancy is one simple list: tap the item, type the price.
+  ['fancy', 'Fancy', [['Glass Bangles', 60], ['Metal Bangles', 80], ['Plastic Bangles', 30], ['Chain', 80], ['Hair Band', 30], ['Hair Clip', 20], ['Earrings', 50], ['Ring', 30], ['Bindi', 10], ['Clutch', 250], ['Purse', 150], ['Pouch', 60], ['Kumkum', 15], ['Cosmetics', 40], ['Other Items', 50]]],
   ['imbom', 'Rings', [['Imbom Ring', 350], ['Imbom Stone Ring', 450]]],
   ['imbom', 'Bangles & Kappu', [['Imbom Bangle', 650], ['Imbom Kappu', 450]]],
   ['imbom', 'Chains & Pendants', [['Imbom Chain', 750], ['Imbom Pendant', 300]]],
@@ -176,7 +177,7 @@ export function groupOrder(category: Category, groups: string[]) {
   });
 }
 
-const CATALOG_VERSION = 2;
+const CATALOG_VERSION = 3;
 export async function seedIfEmpty() {
   const version = await getSetting<number>('catalogVersion', 0);
   const hasItems = (await db.items.count()) > 0;
@@ -189,8 +190,17 @@ export async function seedIfEmpty() {
     await db.items.clear();
     await db.items.bulkAdd(rows);
   }
+  else if (version < CATALOG_VERSION) {
+    // Bills already exist: keep every item and id, just put all fancy items in one simple list
+    await db.items.where('category').equals('fancy').modify({ group: 'Fancy' });
+  }
   await setSetting('catalogVersion', CATALOG_VERSION);
 }
+
+/** The price to suggest for an item: the one used last time, else its list price. */
+export const suggestedPrice = (it: Item) => it.prices?.[0] ?? it.price;
+
+export const cleanCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 
 // ---------- backup ----------
 export async function exportBackup(): Promise<string> {

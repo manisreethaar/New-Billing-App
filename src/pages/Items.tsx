@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, catInfo, db, groupOrder, type Category, type Item } from '../db';
+import { CATEGORIES, catInfo, cleanCode, db, groupOrder, type Category, type Item } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Modal } from '../components/ui';
@@ -18,7 +18,7 @@ export default function Items() {
   // category -> groups -> items, ready to print as a catalogue
   const sections = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = items.filter((i) => (s ? i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s) : i.category === cat));
+    const list = items.filter((i) => (s ? i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s) || (i.code || '').toLowerCase().includes(s) : i.category === cat));
     const cats = s ? CATEGORIES.map((c) => c.id) : [cat];
     return cats.flatMap((c) =>
       groupOrder(c, list.filter((i) => i.category === c).map((i) => i.group)).map((g) => ({
@@ -61,7 +61,7 @@ export default function Items() {
             <span className="cat-text">
               <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
               <small>
-                {items.filter((i) => i.category === c.id).length} items in {groupsFor(c.id).length} groups
+                {items.filter((i) => i.category === c.id).length} items{groupsFor(c.id).length > 1 ? `, ${groupsFor(c.id).length} groups` : ''}
               </small>
             </span>
           </button>
@@ -107,6 +107,7 @@ export default function Items() {
                   </span>
                   <span className="cg-name">
                     {it.name}
+                    {it.code && <small className="cg-code">Code {it.code}</small>}
                     {!it.active && <small>Hidden from billing</small>}
                   </span>
                   {it.fav ? <Icon name="star" size={16} className="cg-star" /> : null}
@@ -158,6 +159,10 @@ function ItemEditor({
 
   const save = async () => {
     const row = { ...f, name: f.name.trim(), group: f.group.trim() };
+    if (row.code) {
+      const clash = await db.items.where('code').equals(row.code).first();
+      if (clash && clash.id !== row.id) return onSaved(`Code ${row.code} is already used for ${clash.name}`);
+    }
     if (row.id) await db.items.put(row);
     else await db.items.add(row);
     onSaved(`Saved ${row.name}`);
@@ -203,6 +208,12 @@ function ItemEditor({
         {t('Name')}
         <input autoFocus={!item.id} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="For example: Glass Bangles A Grade" />
       </label>
+      {f.category === 'gold' && (
+        <label className="field">
+          Sales code (2 to 3 letters, like AX or CXX)
+          <input value={f.code || ''} onChange={(e) => set({ code: cleanCode(e.target.value) || undefined })} placeholder="For example: AX" style={{ textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 700 }} />
+        </label>
+      )}
       <label className="field">
         {t('Price')} in ₹
         <input inputMode="decimal" value={f.price || ''} onChange={(e) => set({ price: parseFloat(e.target.value) || 0 })} />

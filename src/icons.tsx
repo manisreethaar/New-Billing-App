@@ -111,6 +111,7 @@ const ui: Record<string, ReactNode> = {
       <path d="M8.5 7.5h7M8.5 11h1M11.5 11h1M14.5 11h1M8.5 14h1M11.5 14h1M14.5 14h1M8.5 17h1M11.5 17h1M14.5 17h1" />
     </>
   ),
+  code: <path d="M4.5 9h15M4.5 15h15M10 4L8 20M16 4l-2 20" />,
   back: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
@@ -471,6 +472,7 @@ const art: Record<string, ReactNode> = {
 };
 
 const KEYWORDS: [RegExp, string][] = [
+  [/key ?chain/i, 'keychain'],
   [/jimikki|jhumka/i, 'jhumka'],
   [/stud/i, 'stud'],
   [/maatal|ear chain/i, 'chain'],
@@ -496,7 +498,7 @@ const KEYWORDS: [RegExp, string][] = [
   [/clutch/i, 'clutch'],
   [/purse|bag/i, 'purse'],
   [/pouch/i, 'pouch'],
-  [/lipstick/i, 'lipstick'],
+  [/lipstick|cosmetic|makeup/i, 'lipstick'],
   [/kajal|eyeliner/i, 'kajal'],
   [/nail/i, 'nailpolish'],
   [/mirror/i, 'mirror'],
@@ -506,7 +508,6 @@ const KEYWORDS: [RegExp, string][] = [
   [/vase|showpiece/i, 'vase'],
   [/idol|diya|lamp|pooja/i, 'diya'],
   [/teddy|toy/i, 'teddy'],
-  [/key/i, 'keychain'],
   [/gift|box|pack/i, 'giftbox']
 ];
 
@@ -532,9 +533,12 @@ export function Art({ k, size = 48 }: { k: string; size?: number }) {
 }
 
 /** The picture of a product: her own photo if she took one, otherwise the drawing. */
-export function ProductPic({ item, size = 48 }: { item: Pick<Item, 'name' | 'group' | 'photo'>; size?: number }) {
+export function ProductPic({ item, size = 48 }: { item: Pick<Item, 'name' | 'group' | 'photo' | 'code'>; size?: number }) {
   if (item.photo) return <img className="pic-photo" src={item.photo} alt="" />;
-  return <Art k={artKeyFor(item.name) !== 'tag' ? artKeyFor(item.name) : artKeyFor(item.group)} size={size} />;
+  const k = artKeyFor(item.name) !== 'tag' ? artKeyFor(item.name) : artKeyFor(item.group);
+  // a coded gold piece with no matching drawing shows its code instead
+  if (item.code && k === 'tag') return <span className="code-pic" style={{ fontSize: size * 0.42 }}>{item.code}</span>;
+  return <Art k={k} size={size} />;
 }
 
 export const CATEGORY_ART: Record<Category, string> = {
