@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { exportBackup, importBackup, setSetting, type ShopSettings } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
+import { Icon } from '../icons';
 import { QrImage, upiLink } from '../components/ui';
 
 export default function Settings() {
@@ -17,14 +18,14 @@ export default function Settings() {
     a.download = `shop-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     await setSetting('lastBackup', Date.now());
-    toast('Backup file downloaded ✓');
+    toast('Backup downloaded');
   };
 
   const restore = async (file: File) => {
     if (!window.confirm('Restore will REPLACE all current data with the backup. Continue?')) return;
     try {
       await importBackup(await file.text());
-      toast('Backup restored ✓');
+      toast('Backup restored');
       setTimeout(() => location.reload(), 800);
     } catch (e: any) {
       toast('Could not restore: ' + e.message);
@@ -34,12 +35,12 @@ export default function Settings() {
   return (
     <div className="page settings">
       <div className="page-head">
-        <h1>⚙️ {t('Settings')}</h1>
+        <h1>{t('Settings')}</h1>
       </div>
 
       <div className="cards2">
         <div className="card">
-          <h3>🏪 Shop details (printed on bill)</h3>
+          <h3>Shop details printed on the bill</h3>
           <label className="field">
             Shop name
             <input value={f.shopName} onChange={(e) => set({ shopName: e.target.value })} />
@@ -82,7 +83,7 @@ export default function Settings() {
         </div>
 
         <div className="card">
-          <h3>📱 UPI payment QR</h3>
+          <h3>UPI payment QR</h3>
           <label className="field">
             UPI ID (from GPay / PhonePe / Paytm – e.g. 9876543210@ybl)
             <input value={f.upiId} onChange={(e) => set({ upiId: e.target.value.trim() })} placeholder="yourname@okaxis" />
@@ -100,14 +101,14 @@ export default function Settings() {
             <p className="warn">Add the UPI ID so customers can scan and pay the exact bill amount.</p>
           )}
 
-          <h3 style={{ marginTop: 24 }}>💾 Backup (very important)</h3>
+          <h3 style={{ marginTop: 24 }}>Backup</h3>
           <p className="hint">All bills are stored only on this device. Take a backup every week and keep it in Google Drive / WhatsApp to yourself.</p>
           <div className="row-btns">
             <button className="btn big primary" onClick={backup}>
-              ⬇ Take backup
+              <Icon name="download" /> Take backup
             </button>
             <button className="btn big ghost" onClick={() => fileRef.current?.click()}>
-              ⬆ Restore
+              <Icon name="upload" /> Restore
             </button>
           </div>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} />
@@ -119,10 +120,10 @@ export default function Settings() {
           className="btn big primary"
           onClick={async () => {
             await saveSettings(f);
-            toast('Settings saved ✓');
+            toast('Settings saved');
           }}
         >
-          ✓ {t('Save')} settings
+          {t('Save')} settings
         </button>
       </div>
     </div>

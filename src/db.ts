@@ -12,6 +12,7 @@ export interface Item {
   fav?: 0 | 1; // shown first
   active: 0 | 1;
   sold?: number; // how many times sold (used to sort popular items first)
+  photo?: string; // small JPEG data URL taken with the tablet camera
 }
 
 export interface BillLine {
@@ -71,11 +72,11 @@ class ShopDB extends Dexie {
 
 export const db = new ShopDB();
 
-export const CATEGORIES: { id: Category; label: string; ta: string; color: string; emoji: string }[] = [
-  { id: 'gold', label: 'Gold Covering', ta: 'கவரிங்', color: '#c9961a', emoji: '👑' },
-  { id: 'fancy', label: 'Fancy', ta: 'ஃபேன்ஸி', color: '#d63a7a', emoji: '💄' },
-  { id: 'imbom', label: 'Imbom (5 Metal)', ta: 'ஐம்பொன்', color: '#6a5acd', emoji: '💍' },
-  { id: 'gift', label: 'Gift Items', ta: 'பரிசு பொருட்கள்', color: '#1a9c8c', emoji: '🎁' }
+export const CATEGORIES: { id: Category; label: string; ta: string; color: string; tint: string }[] = [
+  { id: 'gold', label: 'Gold Covering', ta: 'கவரிங்', color: '#A87A12', tint: '#F6EBCF' },
+  { id: 'fancy', label: 'Fancy', ta: 'ஃபேன்ஸி', color: '#B3195A', tint: '#F8DDE8' },
+  { id: 'imbom', label: 'Imbom', ta: 'ஐம்பொன்', color: '#8C4A2F', tint: '#F1DFD3' },
+  { id: 'gift', label: 'Gift Items', ta: 'பரிசு பொருட்கள்', color: '#1D6F7F', tint: '#D8ECEF' }
 ];
 export const catInfo = (c: Category) => CATEGORIES.find((x) => x.id === c)!;
 
@@ -136,34 +137,59 @@ export async function saveBill(bill: Omit<Bill, 'id' | 'billNo'>): Promise<Bill>
 }
 
 // ---------- starter catalogue (prices can be changed in "Items") ----------
-const seed: [Category, string, [string, number][]][] = [
-  ['gold', 'Chains', [['Thin Chain', 150], ['Medium Chain', 250], ['Thick Chain', 350], ['Long Haram', 650], ['Mangalyam Chain', 450]]],
-  ['gold', 'Earrings', [['Jimikki', 180], ['Stud', 80], ['Hanging Earring', 150], ['Maatal', 120]]],
+// Grouped the way the shop's display is arranged. Group order here = order on screen.
+export const CATALOG: [Category, string, [string, number][]][] = [
+  ['gold', 'Chains', [['Thin Chain', 150], ['Medium Chain', 250], ['Thick Chain', 350], ['Rope Chain', 300], ['Mangalyam Chain', 450]]],
+  ['gold', 'Necklace & Haram', [['Short Necklace', 450], ['Choker', 550], ['Attigai', 600], ['Long Haram', 650], ['Mango Mala', 850]]],
+  ['gold', 'Earrings', [['Jimikki', 180], ['Stud', 80], ['Hanging Earring', 150], ['Maatal', 120], ['Ear Chain', 100]]],
+  ['gold', 'Bangles & Kada', [['Bangle (pair)', 250], ['Bangle Set of 4', 450], ['Kada', 300], ['Kids Bangle', 150]]],
   ['gold', 'Rings', [['Plain Ring', 80], ['Stone Ring', 120], ['Adjustable Ring', 100]]],
-  ['gold', 'Bangles', [['Bangle (pair)', 250], ['Bangle Set (4)', 450], ['Kada', 300]]],
-  ['gold', 'Necklace', [['Short Necklace', 450], ['Choker', 550], ['Attigai', 600]]],
-  ['gold', 'Others', [['Anklet / Kolusu', 300], ['Nose Pin', 60], ['Hip Chain', 500], ['Netti Chutti', 200]]],
-  ['fancy', 'Bindi', [['Bindi Small', 10], ['Bindi Fancy', 20], ['Bindi Sticker Box', 30]]],
-  ['fancy', 'Glass Bangles', [['Glass Bangles (A)', 60], ['Glass Bangles (B)', 40], ['Glass Bangles (C)', 30], ['Glass Bangles Bridal', 150]]],
-  ['fancy', 'Metal Bangles', [['Metal Bangles', 80], ['Metal Bangles Set', 150]]],
-  ['fancy', 'Plastic Bangles', [['Plastic Bangles', 30], ['Kids Bangles', 20]]],
-  ['fancy', 'Hair', [['Hair Band', 30], ['Hair Clip', 20], ['Banana Clip', 40], ['Rubber Band Pack', 10], ['Claw Clip', 50]]],
-  ['fancy', 'Earrings', [['Fancy Earring', 50], ['Oxidised Earring', 80], ['Kids Earring', 30]]],
-  ['fancy', 'Chains', [['Fancy Chain', 80], ['Black Thread Chain', 40]]],
+  ['gold', 'Bridal & Temple', [['Netti Chutti', 200], ['Hip Chain (Oddiyanam)', 500], ['Jada Billai', 350], ['Bridal Set', 1500]]],
+  ['gold', 'Anklets & Metti', [['Kolusu', 300], ['Metti', 80]]],
+  ['gold', 'Nose Pins', [['Nose Pin', 60], ['Nose Ring', 80]]],
+  ['fancy', 'Bangles', [['Glass Bangles A Grade', 60], ['Glass Bangles B Grade', 40], ['Glass Bangles C Grade', 30], ['Bridal Glass Bangles', 150], ['Metal Bangles', 80], ['Metal Bangle Set', 150], ['Plastic Bangles', 30], ['Kids Plastic Bangles', 20]]],
+  ['fancy', 'Bindi & Kumkum', [['Bindi Small', 10], ['Bindi Fancy', 20], ['Bindi Box', 30], ['Kumkum', 15], ['Sindoor', 20]]],
+  ['fancy', 'Hair Accessories', [['Hair Band', 30], ['Hair Clip', 20], ['Banana Clip', 40], ['Claw Clip', 50], ['Rubber Bands', 10], ['Hair Pins', 10]]],
+  ['fancy', 'Earrings', [['Fancy Earring', 50], ['Fancy Jhumka', 70], ['Oxidised Earring', 80], ['Kids Earring', 30]]],
+  ['fancy', 'Chains & Pendants', [['Fancy Chain', 80], ['Black Thread Chain', 40], ['Fancy Pendant', 60]]],
   ['fancy', 'Rings', [['Fancy Ring', 30], ['Toe Ring', 40]]],
-  ['fancy', 'Bags', [['Clutch', 250], ['Purse', 150], ['Pouch', 60]]],
-  ['fancy', 'Others', [['Kumkum', 15], ['Safety Pin', 10], ['Mirror', 30], ['Kajal', 40], ['Nail Polish', 30], ['Lipstick', 60]]],
+  ['fancy', 'Bags & Clutches', [['Clutch', 250], ['Purse', 150], ['Pouch', 60]]],
+  ['fancy', 'Cosmetics', [['Kajal', 40], ['Lipstick', 60], ['Nail Polish', 30], ['Face Powder', 50], ['Mirror', 30]]],
+  ['fancy', 'Daily Needs', [['Safety Pins', 10], ['Comb', 20]]],
   ['imbom', 'Rings', [['Imbom Ring', 350], ['Imbom Stone Ring', 450]]],
-  ['imbom', 'Others', [['Imbom Bangle', 650], ['Imbom Chain', 750], ['Imbom Kappu', 450], ['Imbom Toe Ring', 250]]],
-  ['gift', 'Gifts', [['Photo Frame', 150], ['Showpiece', 200], ['Gift Box', 100], ['Soft Toy', 180], ['Key Chain', 40], ['Idol', 250]]]
+  ['imbom', 'Bangles & Kappu', [['Imbom Bangle', 650], ['Imbom Kappu', 450]]],
+  ['imbom', 'Chains & Pendants', [['Imbom Chain', 750], ['Imbom Pendant', 300]]],
+  ['imbom', 'Metti & Kolusu', [['Imbom Metti', 250], ['Imbom Kolusu', 900]]],
+  ['gift', 'Photo Frames', [['Photo Frame Small', 150], ['Photo Frame Large', 300]]],
+  ['gift', 'Showpieces', [['Showpiece', 200], ['Flower Vase', 180]]],
+  ['gift', 'Idols & Pooja', [['God Idol', 250], ['Brass Diya', 150]]],
+  ['gift', 'Soft Toys', [['Teddy Small', 180], ['Teddy Big', 450]]],
+  ['gift', 'Small Gifts', [['Key Chain', 40], ['Gift Box', 100], ['Return Gift Pack', 60]]]
 ];
 
+/** Order of groups inside a category: catalogue order first, new groups after. */
+export function groupOrder(category: Category, groups: string[]) {
+  const known = CATALOG.filter(([c]) => c === category).map(([, g]) => g);
+  return [...new Set(groups)].sort((a, b) => {
+    const ia = known.indexOf(a), ib = known.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+}
+
+const CATALOG_VERSION = 2;
 export async function seedIfEmpty() {
-  if ((await db.items.count()) > 0) return;
-  const rows: Item[] = [];
-  for (const [category, group, list] of seed)
-    for (const [name, price] of list) rows.push({ name, category, group, price, active: 1, sold: 0 });
-  await db.items.bulkAdd(rows);
+  const version = await getSetting<number>('catalogVersion', 0);
+  const hasItems = (await db.items.count()) > 0;
+  const hasBills = (await db.bills.count()) > 0;
+  // First start, or upgrading the old starter list before any real bill was made
+  if (!hasItems || (version < CATALOG_VERSION && !hasBills)) {
+    const rows: Item[] = [];
+    for (const [category, group, list] of CATALOG)
+      for (const [name, price] of list) rows.push({ name, category, group, price, active: 1, sold: 0 });
+    await db.items.clear();
+    await db.items.bulkAdd(rows);
+  }
+  await setSetting('catalogVersion', CATALOG_VERSION);
 }
 
 // ---------- backup ----------

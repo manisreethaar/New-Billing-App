@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CATEGORIES, db, dayKey, pad, rupees } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
+import { Icon } from '../icons';
 
 type Period = 'today' | 'yesterday' | 'week' | 'month' | 'year' | 'custom';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -26,7 +27,7 @@ function rangeFor(p: Period, month: string, year: number, from: string, to: stri
     return [`${month}-01`, `${month}-${pad(last)}`, `${MONTHS[m - 1]} ${y}`];
   }
   if (p === 'year') return [`${year}-01-01`, `${year}-12-31`, String(year)];
-  return [from, to, `${from} → ${to}`];
+  return [from, to, `${from} to ${to}`];
 }
 
 export default function Reports() {
@@ -143,9 +144,9 @@ export default function Reports() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>📊 {t('Reports')}</h1>
+        <h1>{t('Reports')}</h1>
         <button className="btn ghost" onClick={exportCsv}>
-          ⬇ Excel (CSV)
+          <Icon name="download" /> Download for Excel
         </button>
       </div>
 
@@ -190,15 +191,15 @@ export default function Reports() {
               <span>{t('Sales')}</span>
               <b>{rupees(r.sales)}</b>
               <small>
-                {r.count} bills{data!.cancelled ? ` · ${data!.cancelled} cancelled` : ''}
+                {r.count} {r.count === 1 ? 'bill' : 'bills'}{data!.cancelled ? `, ${data!.cancelled} cancelled` : ''}
               </small>
             </div>
             <div className="stat">
-              <span>💸 {t('Expenses')}</span>
+              <span>{t('Expenses')}</span>
               <b>{rupees(r.exp)}</b>
             </div>
             <div className="stat">
-              <span>💰 Sales − Expenses</span>
+              <span>Sales minus expenses</span>
               <b className={r.sales - r.exp < 0 ? 'neg' : 'pos'}>{rupees(r.sales - r.exp)}</b>
             </div>
             <div className="stat">
@@ -225,17 +226,17 @@ export default function Reports() {
             <div className="card">
               <h3>By payment</h3>
               {(['cash', 'upi', 'card'] as const).map((m) => (
-                <HBar key={m} label={m === 'cash' ? '💵 Cash' : m === 'upi' ? '📱 UPI' : '💳 Card'} v={r.byMode[m]} total={r.sales} color={m === 'cash' ? '#2e8b57' : m === 'upi' ? '#5b4bdb' : '#c46a00'} />
+                <HBar key={m} label={m === 'cash' ? 'Cash' : m === 'upi' ? 'UPI' : 'Card'} v={r.byMode[m]} total={r.sales} color={m === 'cash' ? '#2e8b57' : m === 'upi' ? '#5b4bdb' : '#c46a00'} />
               ))}
               <h3 style={{ marginTop: 18 }}>By category</h3>
               {CATEGORIES.map((c) => (
-                <HBar key={c.id} label={`${c.emoji} ${settings.lang === 'ta' ? c.ta : c.label}`} v={r.byCat[c.id] || 0} total={r.sales} color={c.color} />
+                <HBar key={c.id} label={settings.lang === 'ta' ? c.ta : c.label} v={r.byCat[c.id] || 0} total={r.sales} color={c.color} />
               ))}
             </div>
           </div>
 
           <div className="card">
-            <h3>🏆 Top selling items</h3>
+            <h3>Top selling items</h3>
             {r.top.length === 0 && <p className="empty">No sales yet.</p>}
             <table className="tbl">
               <tbody>

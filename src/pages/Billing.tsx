@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, catInfo, db, dayKey, rupees, saveBill, type Bill, type BillLine, type Category, type Item, type PayMode } from '../db';
+import { CATEGORIES, catInfo, db, dayKey, groupOrder, rupees, saveBill, type Bill, type BillLine, type Category, type Item, type PayMode } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Keypad, Modal, QrImage, Stepper, upiLink } from '../components/ui';
 import { PrintReceipt, shareWhatsApp } from '../components/Receipt';
+import { Art, CATEGORY_ART, Icon, ProductPic } from '../icons';
 
 interface Cart {
   id: number;
@@ -55,24 +56,31 @@ export default function Billing() {
 
   const updateCart = (fn: (c: Cart) => Cart) => setCarts((cs) => cs.map((c, i) => (i === idx ? fn(c) : c)));
 
-  const items = useLiveQuery(() => db.items.where('active').equals(1).toArray(), []) || [];
+  const allItems = useLiveQuery(() => db.items.toArray(), []);
+  const items = useMemo(() => (allItems || []).filter((i) => i.active), [allItems]);
+  const itemById = useMemo(() => new Map((allItems || []).map((i) => [i.id!, i])), [allItems]);
 
   const groups = useMemo(() => {
     if (tab === 'popular') return [];
-    return [...new Set(items.filter((i) => i.category === tab).map((i) => i.group))];
+    const inCat = items.filter((i) => i.category === tab);
+    return groupOrder(tab, inCat.map((i) => i.group)).map((g) => ({ name: g, count: inCat.filter((i) => i.group === g).length }));
   }, [items, tab]);
 
-  const shown = useMemo(() => {
-    let list = items;
+  // what the shelf shows, already split into titled sections
+  const sections = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (s) list = list.filter((i) => i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s));
-    else if (tab === 'popular') list = [...list].sort((a, b) => (b.fav || 0) - (a.fav || 0) || (b.sold || 0) - (a.sold || 0)).slice(0, 30);
-    else {
-      list = list.filter((i) => i.category === tab && (!group || i.group === group));
-      list = [...list].sort((a, b) => (b.fav || 0) - (a.fav || 0) || a.group.localeCompare(b.group) || a.price - b.price);
+    const byPrice = (a: Item, b: Item) => (b.fav || 0) - (a.fav || 0) || a.price - b.price;
+    if (s) {
+      const hits = items.filter((i) => i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s));
+      return [{ title: hits.length ? `Results for “${q.trim()}”` : '', list: hits.sort(byPrice) }];
     }
-    return list;
-  }, [items, tab, group, q]);
+    if (tab === 'popular') {
+      const list = [...items].sort((a, b) => (b.fav || 0) - (a.fav || 0) || (b.sold || 0) - (a.sold || 0)).slice(0, 24);
+      return [{ title: 'Best sellers and starred items', list }];
+    }
+    const wanted = group ? groups.filter((g) => g.name === group) : groups;
+    return wanted.map((g) => ({ title: g.name, list: items.filter((i) => i.category === tab && i.group === g.name).sort(byPrice) }));
+  }, [items, tab, group, groups, q]);
 
   const addLine = (line: Omit<BillLine, 'key'>) => {
     updateCart((c) => {
@@ -157,141 +165,193 @@ export default function Billing() {
     return () => clearTimeout(id);
   }, [printBill]);
 
-  const catColor = tab === 'popular' ? '#7a1f4b' : catInfo(tab).color;
+  const catCount = (c: Category) => items.filter((i) => i.category === c).length;
+  const qtyInCart = (id?: number) => cart.lines.filter((l) => l.itemId === id).reduce((a, l) => a + l.qty, 0);
 
   return (
     <div className="billing">
-      {/* ---------------- LEFT: items ---------------- */}
-      <section className="catalog">
-        <div className="cust-tabs">
-          {carts.map((c, i) => (
-            <div key={c.id} className={'cust-tab' + (i === idx ? ' on' : '')} onClick={() => setActiveIdx(i)}>
-              <span>
-                🧍 {c.customerName || `${t('Customer')} ${i + 1}`}
-                {c.lines.length > 0 && <b> · {rupees(Math.max(0, sumLines(c.lines) - c.discount))}</b>}
-              </span>
-              {carts.length > 1 && (
-                <button
-                  className="x"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeCustomerTab(i);
-                  }}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          ))}
-          <button className="cust-add" onClick={addCustomer}>
-            ＋ {t('New customer')}
-          </button>
-        </div>
-
-        <div className="search-row">
-          <input
-            className="search"
-            placeholder={'🔍 ' + t('Search') + '…  (e.g. bangle, clip)'}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          {q && (
-            <button className="btn ghost" onClick={() => setQ('')}>
-              ✕
+      {/* ---------------- LEFT: the display tray ---------------- */}
+      <section className="tray">
+        <div className="tray-top">
+          <div className="cust-tabs" role="tablist">
+            {carts.map((c, i) => (
+              <div key={c.id} role="tab" aria-selected={i === idx} className={'cust-tab' + (i === idx ? ' on' : '')} onClick={() => setActiveIdx(i)}>
+                <Icon name="user" size={18} />
+                <span className="cust-name">{c.customerName || `${t('Customer')} ${i + 1}`}</span>
+                {c.lines.length > 0 && <b className="cust-amt">{rupees(Math.max(0, sumLines(c.lines) - c.discount))}</b>}
+                {carts.length > 1 && (
+                  <button
+                    className="x"
+                    aria-label="Remove this customer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeCustomerTab(i);
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                )}
+              </div>
+            ))}
+            <button className="cust-add" onClick={addCustomer}>
+              <Icon name="plus" size={18} /> {t('New customer')}
             </button>
-          )}
+          </div>
+          <label className="search-box">
+            <Icon name="search" size={20} />
+            <input placeholder={t('Search') + ' – bangle, clip, chain…'} value={q} onChange={(e) => setQ(e.target.value)} />
+            {q && (
+              <button aria-label="Clear search" onClick={() => setQ('')}>
+                <Icon name="close" size={16} />
+              </button>
+            )}
+          </label>
         </div>
 
-        <div className="cat-tabs">
-          <button className={'cat-tab' + (tab === 'popular' ? ' on' : '')} style={{ '--c': '#7a1f4b' } as any} onClick={() => { setTab('popular'); setGroup(''); setQ(''); }}>
-            ⭐ {t('Popular')}
+        <nav className="cat-ribbon">
+          <button
+            className={'cat' + (tab === 'popular' && !q ? ' on' : '')}
+            style={{ '--c': '#C8A04A', '--tint': '#F5EAD0' } as any}
+            onClick={() => {
+              setTab('popular');
+              setGroup('');
+              setQ('');
+            }}
+          >
+            <span className="cat-art">
+              <Icon name="sparkle" size={26} />
+            </span>
+            <span className="cat-text">
+              <b>{t('Popular')}</b>
+              <small>Quick picks</small>
+            </span>
           </button>
           {CATEGORIES.map((c) => (
             <button
               key={c.id}
-              className={'cat-tab' + (tab === c.id ? ' on' : '')}
-              style={{ '--c': c.color } as any}
+              className={'cat' + (tab === c.id && !q ? ' on' : '')}
+              style={{ '--c': c.color, '--tint': c.tint } as any}
               onClick={() => {
                 setTab(c.id);
                 setGroup('');
                 setQ('');
               }}
             >
-              {c.emoji} {settings.lang === 'ta' ? c.ta : c.label}
+              <span className="cat-art">
+                <Art k={CATEGORY_ART[c.id]} size={34} />
+              </span>
+              <span className="cat-text">
+                <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
+                <small>{catCount(c.id)} items</small>
+              </span>
             </button>
           ))}
-        </div>
+        </nav>
 
-        {groups.length > 1 && !q && (
-          <div className="chips">
-            <button className={'chip' + (!group ? ' on' : '')} onClick={() => setGroup('')}>
-              {t('All')}
-            </button>
-            {groups.map((g) => (
-              <button key={g} className={'chip' + (group === g ? ' on' : '')} onClick={() => setGroup(g)}>
-                {g}
+        <div className="tray-body">
+          {groups.length > 1 && !q && (
+            <aside className="group-rail" style={{ '--c': catInfo(tab as Category).color } as any}>
+              <button className={'grp' + (!group ? ' on' : '')} onClick={() => setGroup('')}>
+                <span className="grp-name">{t('All')}</span>
+                <span className="grp-n">{groups.reduce((a, g) => a + g.count, 0)}</span>
               </button>
+              {groups.map((g) => (
+                <button key={g.name} className={'grp' + (group === g.name ? ' on' : '')} onClick={() => setGroup(g.name)}>
+                  <span className="grp-name">{g.name}</span>
+                  <span className="grp-n">{g.count}</span>
+                </button>
+              ))}
+            </aside>
+          )}
+
+          <div className="shelf">
+            <button className="tag tag-custom" onClick={() => setCustomOpen(true)}>
+              <span className="tag-pic">
+                <Icon name="keypad" size={34} />
+              </span>
+              <span className="tag-name">{t('Type price')}</span>
+              <span className="tag-note">For any item not listed here</span>
+            </button>
+            {sections.map((sec) => (
+              <div className="shelf-sec" key={sec.title}>
+                {sec.title && <h3 className="shelf-title">{sec.title}</h3>}
+                <div className="tags">
+                  {sec.list.map((it) => {
+                    const n = qtyInCart(it.id);
+                    const ci = catInfo(it.category);
+                    return (
+                      <button key={it.id} className="tag" style={{ '--c': ci.color, '--tint': ci.tint } as any} onClick={() => addItem(it)}>
+                        <span className="tag-hole" />
+                        {n > 0 && <span className="badge">{n}</span>}
+                        {it.fav ? (
+                          <span className="tag-star" aria-label="starred">
+                            <Icon name="star" size={14} />
+                          </span>
+                        ) : null}
+                        <span className="tag-pic">
+                          <ProductPic item={it} size={52} />
+                        </span>
+                        <span className="tag-name">{it.name}</span>
+                        <span className="tag-price">₹{it.price}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {sec.list.length === 0 && <p className="shelf-empty">Nothing matches. Use “{t('Type price')}” to bill it.</p>}
+              </div>
             ))}
           </div>
-        )}
-
-        <div className="grid" style={{ '--c': catColor } as any}>
-          <button className="tile tile-custom" onClick={() => setCustomOpen(true)}>
-            <span className="tile-icon">⌨️</span>
-            <span className="tile-name">{t('Type price')}</span>
-            <span className="tile-sub">any item</span>
-          </button>
-          {shown.map((it) => {
-            const inCart = cart.lines.filter((l) => l.itemId === it.id).reduce((a, l) => a + l.qty, 0);
-            return (
-              <button
-                key={it.id}
-                className="tile"
-                style={{ '--c': catInfo(it.category).color } as any}
-                onClick={() => addItem(it)}
-              >
-                {inCart > 0 && <span className="badge">{inCart}</span>}
-                <span className="tile-name">{it.name}</span>
-                <span className="tile-price">₹{it.price}</span>
-                <span className="tile-sub">{it.group}</span>
-              </button>
-            );
-          })}
-          {shown.length === 0 && <p className="empty">No items found. Use “{t('Type price')}” to bill it.</p>}
         </div>
       </section>
 
-      {/* ---------------- RIGHT: cart ---------------- */}
+      {/* ---------------- RIGHT: the bill ---------------- */}
       <aside className={'cart' + (showCartMobile ? ' open' : '')}>
         <div className="cart-head">
-          <button className="btn ghost mobile-only" onClick={() => setShowCartMobile(false)}>
-            ← {t('Back')}
+          <button className="icon-btn mobile-only" aria-label={t('Back')} onClick={() => setShowCartMobile(false)}>
+            <Icon name="back" />
           </button>
-          <h2>
-            🧾 {t('Bill')} <small>({count} items)</small>
-          </h2>
-          <button className="btn ghost sm" onClick={() => setCustomerOpen(true)}>
-            👤 {cart.customerName || t('Name')}
+          <div className="cart-title">
+            <h2>{t('Bill')}</h2>
+            <small>
+              {count} {count === 1 ? 'piece' : 'pieces'}
+            </small>
+          </div>
+          <button className="cust-btn" onClick={() => setCustomerOpen(true)}>
+            <Icon name="user" size={18} /> {cart.customerName || 'Add customer'}
           </button>
         </div>
 
         <div className="cart-lines">
-          {cart.lines.length === 0 && <div className="cart-empty">👈 {t('Tap items to add')}</div>}
-          {cart.lines.map((l) => (
-            <div key={l.key} className={'line' + (flash === l.key ? ' flash' : '')} style={{ '--c': catInfo(l.category).color } as any}>
-              <button className="line-info" onClick={() => setEditLine(l)}>
-                <span className="line-name">{l.name}</span>
-                <span className="line-price">
-                  ₹{l.price} × {l.qty} <u>edit ✎</u>
-                </span>
-              </button>
-              <Stepper value={l.qty} onChange={(n) => changeQty(l.key, n)} />
-              <span className="line-total">₹{l.price * l.qty}</span>
-              <button className="del" onClick={() => removeLine(l.key)} aria-label="Delete">
-                🗑
-              </button>
+          {cart.lines.length === 0 && (
+            <div className="cart-empty">
+              <Art k="bangle" size={64} />
+              <p>{t('Tap items to add')}</p>
             </div>
-          ))}
+          )}
+          {cart.lines.map((l) => {
+            const ci = catInfo(l.category);
+            const it = l.itemId ? itemById.get(l.itemId) : undefined;
+            return (
+              <div key={l.key} className={'line' + (flash === l.key ? ' flash' : '')} style={{ '--c': ci.color, '--tint': ci.tint } as any}>
+                <button className="line-info" onClick={() => setEditLine(l)}>
+                  <span className="line-pic">
+                    <ProductPic item={it || { name: l.name, group: '' }} size={30} />
+                  </span>
+                  <span className="line-text">
+                    <span className="line-name">{l.name}</span>
+                    <span className="line-price">
+                      ₹{l.price} each <Icon name="pencil" size={13} />
+                    </span>
+                  </span>
+                </button>
+                <Stepper value={l.qty} onChange={(n) => changeQty(l.key, n)} />
+                <span className="line-total">₹{l.price * l.qty}</span>
+                <button className="del" onClick={() => removeLine(l.key)} aria-label={`Remove ${l.name}`}>
+                  <Icon name="trash" size={20} />
+                </button>
+              </div>
+            );
+          })}
         </div>
 
         <div className="cart-foot">
@@ -299,38 +359,44 @@ export default function Billing() {
             <span>Subtotal</span>
             <span>{rupees(subtotal)}</span>
           </div>
-          <button className="sum-row link" onClick={() => cart.lines.length && setDiscountOpen(true)}>
-            <span>🏷️ {t('Discount')}</span>
-            <span>{cart.discount ? '- ' + rupees(cart.discount) : 'Add ＋'}</span>
+          <button className="sum-row link" disabled={!cart.lines.length} onClick={() => setDiscountOpen(true)}>
+            <span>
+              <Icon name="percent" size={18} /> {t('Discount')}
+            </span>
+            <span>{cart.discount ? '− ' + rupees(cart.discount) : 'Add discount'}</span>
           </button>
           <div className="grand">
             <span>{t('Total')}</span>
-            <span>{rupees(total)}</span>
+            <span className="grand-amt">{rupees(total)}</span>
           </div>
           <div className="pay-btns">
-            <button className="pay cash" disabled={!cart.lines.length} onClick={() => setPayMode('cash')}>
-              💵 {t('Cash')}
+            <button className="pay pay-cash" disabled={!cart.lines.length} onClick={() => setPayMode('cash')}>
+              <Icon name="cash" size={26} /> {t('Cash')}
             </button>
-            <button className="pay upi" disabled={!cart.lines.length} onClick={() => setPayMode('upi')}>
-              📱 {t('UPI')}
+            <button className="pay pay-upi" disabled={!cart.lines.length} onClick={() => setPayMode('upi')}>
+              <Icon name="qr" size={26} /> {t('UPI')}
             </button>
-            <button className="pay card" disabled={!cart.lines.length} onClick={() => setPayMode('card')}>
-              💳 {t('Card')}
+            <button className="pay pay-card" disabled={!cart.lines.length} onClick={() => setPayMode('card')}>
+              <Icon name="card" size={26} /> {t('Card')}
             </button>
           </div>
           {cart.lines.length > 0 && (
-            <button className="btn ghost danger-text full" onClick={() => setConfirmClear(true)}>
-              🗑 {t('Clear all')}
+            <button className="clear-btn" onClick={() => setConfirmClear(true)}>
+              <Icon name="trash" size={16} /> {t('Clear all')}
             </button>
           )}
         </div>
       </aside>
 
-      {/* mobile bottom bar */}
+      {/* phone: bottom bar opens the bill */}
       <button className="cart-bar mobile-only" onClick={() => setShowCartMobile(true)}>
-        <span>🧾 {count} items</span>
+        <span>
+          {count} {count === 1 ? 'piece' : 'pieces'}
+        </span>
         <b>{rupees(total)}</b>
-        <span>View bill →</span>
+        <span className="cart-bar-go">
+          View bill <Icon name="next" size={18} />
+        </span>
       </button>
 
       {/* ---------------- popups ---------------- */}
@@ -371,7 +437,7 @@ export default function Billing() {
         />
       )}
       {customerOpen && (
-        <Modal title={'👤 ' + t('Customer')} onClose={() => setCustomerOpen(false)}>
+        <Modal title={t('Customer')} onClose={() => setCustomerOpen(false)}>
           <label className="field">
             {t('Name')} (optional)
             <input autoFocus value={cart.customerName} onChange={(e) => updateCart((c) => ({ ...c, customerName: e.target.value }))} />
@@ -399,11 +465,11 @@ export default function Billing() {
       )}
       {confirmClear && <Confirm text="Remove all items from this bill?" yes={t('Clear all')} onYes={clearCart} onNo={() => setConfirmClear(false)} />}
       {doneBill && (
-        <Modal title={'✅ ' + t('Bill saved')} onClose={() => setDoneBill(null)}>
+        <Modal title={t('Bill saved')} onClose={() => setDoneBill(null)}>
           <div className="done">
             <div className="done-amt">{rupees(doneBill.total)}</div>
             <div>
-              Bill No. <b>{doneBill.billNo}</b> · {doneBill.payMode.toUpperCase()}
+              Bill No. <b>{doneBill.billNo}</b>, paid by {doneBill.payMode.toUpperCase()}
             </div>
             {doneBill.payMode === 'cash' && doneBill.cashGiven && doneBill.cashGiven > doneBill.total && (
               <div className="change-big">
@@ -412,14 +478,14 @@ export default function Billing() {
             )}
             <div className="row-btns">
               <button className="btn big ghost" onClick={() => setPrintBill(doneBill)}>
-                🖨️ {t('Print')}
+                <Icon name="print" /> {t('Print')}
               </button>
               <button className="btn big whatsapp" onClick={() => shareWhatsApp(doneBill, settings, doneBill.customerPhone)}>
-                WhatsApp
+                <Icon name="chat" /> WhatsApp
               </button>
             </div>
             <button className="btn big primary full" onClick={() => setDoneBill(null)}>
-              ＋ {t('New bill')}
+              {t('New bill')}
             </button>
           </div>
         </Modal>
@@ -449,11 +515,11 @@ function CustomItemModal({
   const p = parseFloat(price) || 0;
   const info = catInfo(cat);
   return (
-    <Modal title={'⌨️ ' + t('Type price')} onClose={onClose}>
+    <Modal title={t('Type price')} onClose={onClose}>
       <div className="seg">
         {CATEGORIES.map((c) => (
           <button key={c.id} className={cat === c.id ? 'on' : ''} style={{ '--c': c.color } as any} onClick={() => setCat(c.id)}>
-            {c.emoji} {lang === 'ta' ? c.ta : c.label}
+            {lang === 'ta' ? c.ta : c.label}
           </button>
         ))}
       </div>
@@ -492,7 +558,7 @@ function EditLineModal({
   const [fresh, setFresh] = useState(true); // first key press replaces the old price
   const p = parseFloat(price) || 0;
   return (
-    <Modal title={'✎ ' + line.name} onClose={onClose}>
+    <Modal title={line.name} onClose={onClose}>
       <input className="name-input" value={name} onChange={(e) => setName(e.target.value)} />
       <div className="display">₹ {price || '0'}</div>
       <Keypad
@@ -510,10 +576,10 @@ function EditLineModal({
       </div>
       <div className="row-btns">
         <button className="btn big danger" onClick={onDelete}>
-          🗑 {t('Delete')}
+          <Icon name="trash" size={20} /> {t('Delete')}
         </button>
         <button className="btn big primary" disabled={p <= 0} onClick={() => onSave(p, qty, name.trim() || line.name)}>
-          ✓ {t('Save')} ₹{p * qty}
+          {t('Save')} ₹{p * qty}
         </button>
       </div>
     </Modal>
@@ -537,7 +603,7 @@ function DiscountModal({
   const d = Math.min(subtotal, Math.round(pct ? (subtotal * n) / 100 : n));
   const roundTo = (step: number) => subtotal - Math.floor(subtotal / step) * step;
   return (
-    <Modal title={'🏷️ ' + t('Discount')} onClose={onClose}>
+    <Modal title={t('Discount')} onClose={onClose}>
       <div className="seg">
         <button className={!pct ? 'on' : ''} onClick={() => setPct(false)}>
           ₹ Rupees
@@ -571,7 +637,7 @@ function DiscountModal({
           No discount
         </button>
         <button className="btn big primary" onClick={() => onSave(d)}>
-          ✓ {t('Save')}
+          Apply discount
         </button>
       </div>
     </Modal>
@@ -610,13 +676,13 @@ function PayModal({
     <Modal title={`${t('Total')}: ${rupees(total)}`} onClose={onClose} wide={mode === 'upi'}>
       <div className="seg">
         <button className={mode === 'cash' ? 'on' : ''} onClick={() => setMode('cash')}>
-          💵 {t('Cash')}
+          <Icon name="cash" size={20} /> {t('Cash')}
         </button>
         <button className={mode === 'upi' ? 'on' : ''} onClick={() => setMode('upi')}>
-          📱 {t('UPI')}
+          <Icon name="qr" size={20} /> {t('UPI')}
         </button>
         <button className={mode === 'card' ? 'on' : ''} onClick={() => setMode('card')}>
-          💳 {t('Card')}
+          <Icon name="card" size={20} /> {t('Card')}
         </button>
       </div>
 
@@ -638,7 +704,7 @@ function PayModal({
             </div>
           )}
           <button className="btn big primary full" disabled={busy || (g > 0 && g < total)} onClick={() => done(g || undefined)}>
-            ✓ {t('Payment received')}
+            <Icon name="check" /> {t('Payment received')}
           </button>
         </>
       )}
@@ -650,15 +716,15 @@ function PayModal({
               <QrImage text={upiLink(upiId, upiName, total, `${shopName} bill`)} size={280} />
               <div className="upi-amt">{rupees(total)}</div>
               <div className="hint">
-                {t('Scan & Pay')} · {upiId}
+                {t('Scan & Pay')} to {upiId}
               </div>
-              <div className="hint small">GPay · PhonePe · Paytm · any UPI app</div>
+              <div className="hint small">Works with GPay, PhonePe, Paytm and any UPI app</div>
             </>
           ) : (
-            <p className="warn">⚠️ Please add your UPI ID in Settings ⚙️ to show the QR code.</p>
+            <p className="warn">Add your UPI ID in Settings to show the QR code here.</p>
           )}
           <button className="btn big primary full" disabled={busy} onClick={() => done()}>
-            ✓ {t('Payment received')}
+            <Icon name="check" /> {t('Payment received')}
           </button>
         </div>
       )}
@@ -667,7 +733,7 @@ function PayModal({
         <>
           <p className="hint">Swipe the card on your machine for {rupees(total)}, then press below.</p>
           <button className="btn big primary full" disabled={busy} onClick={() => done()}>
-            ✓ {t('Payment received')}
+            <Icon name="check" /> {t('Payment received')}
           </button>
         </>
       )}

@@ -11,7 +11,8 @@ It is built for one person to bill many customers quickly, with no technical kno
 
 | Need | How the app handles it |
 |---|---|
-| Bill fast | Items are big tiles grouped by category (Gold Covering · Fancy · Imbom · Gift) and type (Bangles, Chains, Clips…). **One tap adds an item. Tap again to add one more.** ⭐ Popular shows the most-sold items first. |
+| Bill fast | Products appear as price tags on a velvet display tray, grouped by category (Gold Covering, Fancy, Imbom, Gift) and then by group (Bangles, Chains, Hair Accessories…). **One tap adds an item. Tap again to add one more.** Popular shows the best sellers and starred items first. |
+| Product pictures | Every product has a drawn icon (jhumka, bangle, clip, clutch, diya…). In Items, **Take photo** replaces it with a real photo from the tablet camera. |
 | Hundreds of small items | You don’t need to add every item. The **“Type price”** tile opens a big keypad: type the price, choose the category, then press Add. Reports still group it by category. |
 | Find an item | Search box at the top (for example “clip”, “bangle”). |
 | Change or delete items in the bill | Each row has **− / +** buttons for quantity and 🗑 to remove it. Tap the row to change the price or name. Every delete shows an **Undo** button for a few seconds. “Clear all” asks first. |
@@ -23,7 +24,7 @@ It is built for one person to bill many customers quickly, with no technical kno
 | Mistake / return | Bills → open the bill → **Cancel this bill**. It stays visible but is removed from the totals, and it can be restored. An optional PIN can protect this. |
 | Daily / monthly / yearly accounts | **Reports**: Today, Yesterday, 7 days, any Month, any Year, or a custom From–To range. Shows sales, number of bills, cash/UPI/card split, sales by category, top-selling items, and a chart. **Excel (CSV) export.** |
 | Expenses | Record stock purchases, rent, salary and so on. Reports show **Sales − Expenses**. |
-| Item prices | **Items** page: add, edit or delete items, mark them ⭐ fast, or hide them when out of stock. |
+| Item prices | **Items** page is the shop catalogue: each category shows its groups and products with pictures. Add, edit or delete items, star them, or hide them when out of stock. |
 | Data safety | Settings → **Take backup** (one file). Keep it in Google Drive or WhatsApp. The app reminds you if there has been no backup for a week. **Restore** brings everything back on a new device. |
 
 ## Using it (for the shop)

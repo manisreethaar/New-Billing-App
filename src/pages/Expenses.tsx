@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, dayKey, EXPENSE_KINDS, pad, rupees } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
+import { Icon } from '../icons';
 import { Keypad, Modal } from '../components/ui';
 
 export default function Expenses() {
@@ -16,10 +17,10 @@ export default function Expenses() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>💸 {t('Expenses')}</h1>
+        <h1>{t('Expenses')}</h1>
         <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
         <button className="btn primary" onClick={() => setAdding(true)}>
-          ＋ Add expense
+          <Icon name="plus" /> Add expense
         </button>
       </div>
       <div className="stats">
@@ -44,7 +45,7 @@ export default function Expenses() {
                 toast('Expense deleted', { label: t('Undo'), run: () => db.expenses.add(e) });
               }}
             >
-              🗑
+              <Icon name="trash" size={20} />
             </button>
           </div>
         ))}
@@ -62,7 +63,7 @@ function AddExpense({ onClose }: { onClose: () => void }) {
   const [day, setDay] = useState(dayKey());
   const a = parseFloat(amt) || 0;
   return (
-    <Modal title="＋ Add expense" onClose={onClose}>
+    <Modal title="Add expense" onClose={onClose}>
       <div className="chips">
         {EXPENSE_KINDS.map((k) => (
           <button key={k} className={'chip' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>
@@ -85,7 +86,7 @@ function AddExpense({ onClose }: { onClose: () => void }) {
           onClose();
         }}
       >
-        ✓ {t('Save')}
+        {t('Save')} expense
       </button>
     </Modal>
   );

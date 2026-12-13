@@ -9,14 +9,15 @@ import Settings from './pages/Settings';
 import { db, dayKey, getSetting, rupees } from './db';
 import { useApp } from './store';
 import { t } from './i18n';
+import { Icon } from './icons';
 
 const PAGES = [
-  { id: 'billing', icon: '🛒', label: 'Billing' },
-  { id: 'bills', icon: '🧾', label: 'Bills' },
-  { id: 'reports', icon: '📊', label: 'Reports' },
-  { id: 'items', icon: '📦', label: 'Items' },
-  { id: 'expenses', icon: '💸', label: 'Expenses' },
-  { id: 'settings', icon: '⚙️', label: 'Settings' }
+  { id: 'billing', icon: 'counter', label: 'Billing' },
+  { id: 'bills', icon: 'receipt', label: 'Bills' },
+  { id: 'reports', icon: 'chart', label: 'Reports' },
+  { id: 'items', icon: 'tray', label: 'Items' },
+  { id: 'expenses', icon: 'wallet', label: 'Expenses' },
+  { id: 'settings', icon: 'gear', label: 'Settings' }
 ] as const;
 type PageId = (typeof PAGES)[number]['id'];
 
@@ -43,12 +44,14 @@ export default function App() {
     <div className="app">
       <nav className="nav no-print">
         <div className="brand">
-          <img src="./icon.svg" alt="" />
-          <span>{settings.shopName}</span>
+          <span className="brand-mark">{settings.shopName.trim().charAt(0) || 'S'}</span>
+          <span className="brand-name">{settings.shopName}</span>
         </div>
         {PAGES.map((p) => (
           <button key={p.id} className={'nav-btn' + (page === p.id ? ' on' : '')} onClick={() => setPage(p.id)}>
-            <span className="nav-ic">{p.icon}</span>
+            <span className="nav-ic">
+              <Icon name={p.icon} size={26} />
+            </span>
             <span className="nav-lbl">{t(p.label)}</span>
           </button>
         ))}
@@ -56,14 +59,14 @@ export default function App() {
           <div className="today-box">
             <span>{t('Today')}</span>
             <b>{rupees(today.total)}</b>
-            <small>{today.count} bills</small>
+            <small>{today.count} {today.count === 1 ? 'bill' : 'bills'}</small>
           </div>
         )}
       </nav>
       <main className="main no-print">
         {needBackup && page !== 'settings' && (
           <button className="backup-banner" onClick={() => setPage('settings')}>
-            💾 No backup for a week. Tap here → “Take backup”.
+            It has been over a week since the last backup. Tap here to take one now.
           </button>
         )}
         {page === 'billing' && <Billing />}

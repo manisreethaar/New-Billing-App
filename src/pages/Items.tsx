@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, catInfo, db, type Category, type Item } from '../db';
+import { CATEGORIES, catInfo, db, groupOrder, type Category, type Item } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Modal } from '../components/ui';
+import { Art, CATEGORY_ART, Icon, ProductPic, artKeyFor, photoToDataUrl } from '../icons';
 
 export default function Items() {
   const { settings, toast } = useApp();
@@ -12,47 +13,112 @@ export default function Items() {
   const [edit, setEdit] = useState<Item | null>(null);
   const items = useLiveQuery(() => db.items.toArray(), []) || [];
 
-  const shown = useMemo(() => {
+  const groupsFor = (c: Category) => groupOrder(c, items.filter((i) => i.category === c).map((i) => i.group));
+
+  // category -> groups -> items, ready to print as a catalogue
+  const sections = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return items
-      .filter((i) => (s ? i.name.toLowerCase().includes(s) : i.category === cat))
-      .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
+    const list = items.filter((i) => (s ? i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s) : i.category === cat));
+    const cats = s ? CATEGORIES.map((c) => c.id) : [cat];
+    return cats.flatMap((c) =>
+      groupOrder(c, list.filter((i) => i.category === c).map((i) => i.group)).map((g) => ({
+        cat: c,
+        group: g,
+        list: list.filter((i) => i.category === c && i.group === g).sort((a, b) => a.price - b.price)
+      }))
+    );
   }, [items, cat, q]);
 
-  const groupsFor = (c: Category) => [...new Set(items.filter((i) => i.category === c).map((i) => i.group))];
+  const info = catInfo(cat);
 
   return (
     <div className="page">
       <div className="page-head">
-        <h1>📦 {t('Items')}</h1>
-        <input className="search" placeholder={'🔍 ' + t('Search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        <h1>{t('Items')}</h1>
+        <label className="search-box light">
+          <Icon name="search" size={20} />
+          <input placeholder={t('Search') + ' all items'} value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
         <button className="btn primary" onClick={() => setEdit({ name: '', category: cat, group: groupsFor(cat)[0] || '', price: 0, active: 1 })}>
-          ＋ {t('Add item')}
+          <Icon name="plus" /> {t('Add item')}
         </button>
       </div>
-      <div className="cat-tabs">
+
+      <nav className="cat-ribbon light">
         {CATEGORIES.map((c) => (
-          <button key={c.id} className={'cat-tab' + (cat === c.id && !q ? ' on' : '')} style={{ '--c': c.color } as any} onClick={() => { setCat(c.id); setQ(''); }}>
-            {c.emoji} {settings.lang === 'ta' ? c.ta : c.label} <small>({items.filter((i) => i.category === c.id).length})</small>
-          </button>
-        ))}
-      </div>
-      <p className="hint">Tap an item to change its price or name. ⭐ items show first while billing.</p>
-      <div className="item-list">
-        {shown.map((it) => (
-          <button key={it.id} className={'item-row' + (it.active ? '' : ' off')} onClick={() => setEdit(it)}>
-            <span className="dot" style={{ background: catInfo(it.category).color }} />
-            <span className="iname">
-              {it.fav ? '⭐ ' : ''}
-              {it.name}
-              {!it.active && ' (hidden)'}
+          <button
+            key={c.id}
+            className={'cat' + (cat === c.id && !q ? ' on' : '')}
+            style={{ '--c': c.color, '--tint': c.tint } as any}
+            onClick={() => {
+              setCat(c.id);
+              setQ('');
+            }}
+          >
+            <span className="cat-art">
+              <Art k={CATEGORY_ART[c.id]} size={34} />
             </span>
-            <span className="igroup">{it.group}</span>
-            <span className="iprice">₹{it.price}</span>
+            <span className="cat-text">
+              <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
+              <small>
+                {items.filter((i) => i.category === c.id).length} items in {groupsFor(c.id).length} groups
+              </small>
+            </span>
           </button>
         ))}
-        {shown.length === 0 && <p className="empty">No items.</p>}
-      </div>
+      </nav>
+
+      {!q && (
+        <div className="cat-banner" style={{ '--c': info.color, '--tint': info.tint } as any}>
+          <Art k={CATEGORY_ART[cat]} size={56} />
+          <div>
+            <h2>{settings.lang === 'ta' ? info.ta : info.label}</h2>
+            <p>Tap a product to change its price, name or photo. Starred products come first on the billing screen.</p>
+          </div>
+        </div>
+      )}
+
+      {sections.map((sec) => {
+        const ci = catInfo(sec.cat);
+        return (
+          <section key={sec.cat + sec.group} className="cat-group" style={{ '--c': ci.color, '--tint': ci.tint } as any}>
+            <header>
+              <span className="cg-art">
+                <Art k={artKeyFor(sec.group) !== 'tag' ? artKeyFor(sec.group) : artKeyFor(sec.list[0]?.name || '')} size={30} />
+              </span>
+              <h3>
+                {sec.group}
+                {q && <small> in {ci.label}</small>}
+              </h3>
+              <span className="cg-n">{sec.list.length}</span>
+              <button
+                className="cg-add"
+                onClick={() => setEdit({ name: '', category: sec.cat, group: sec.group, price: 0, active: 1 })}
+                aria-label={`Add item to ${sec.group}`}
+              >
+                <Icon name="plus" size={18} /> Add
+              </button>
+            </header>
+            <div className="cg-items">
+              {sec.list.map((it) => (
+                <button key={it.id} className={'cg-item' + (it.active ? '' : ' off')} onClick={() => setEdit(it)}>
+                  <span className="cg-pic">
+                    <ProductPic item={it} size={40} />
+                  </span>
+                  <span className="cg-name">
+                    {it.name}
+                    {!it.active && <small>Hidden from billing</small>}
+                  </span>
+                  {it.fav ? <Icon name="star" size={16} className="cg-star" /> : null}
+                  <span className="cg-price">₹{it.price}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      {sections.length === 0 && <p className="empty">No items match “{q}”.</p>}
+
       {edit && (
         <ItemEditor
           item={edit}
@@ -85,8 +151,10 @@ function ItemEditor({
   const [f, setF] = useState<Item>(item);
   const [newGroup, setNewGroup] = useState(false);
   const [askDel, setAskDel] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const set = (p: Partial<Item>) => setF((x) => ({ ...x, ...p }));
   const valid = f.name.trim() && f.price > 0 && f.group.trim();
+  const ci = catInfo(f.category);
 
   const save = async () => {
     const row = { ...f, name: f.name.trim(), group: f.group.trim() };
@@ -96,24 +164,51 @@ function ItemEditor({
   };
 
   return (
-    <Modal title={item.id ? '✎ Edit item' : '＋ ' + t('Add item')} onClose={onClose}>
+    <Modal title={item.id ? 'Edit item' : t('Add item')} onClose={onClose}>
+      <div className="photo-row" style={{ '--c': ci.color, '--tint': ci.tint } as any}>
+        <span className="photo-big">
+          <ProductPic item={{ ...f, name: f.name || f.group }} size={64} />
+        </span>
+        <div className="photo-actions">
+          <button className="btn ghost" onClick={() => fileRef.current?.click()}>
+            <Icon name="camera" /> {f.photo ? 'Retake photo' : 'Take photo'}
+          </button>
+          {f.photo && (
+            <button className="btn ghost danger-text" onClick={() => set({ photo: undefined })}>
+              Use drawing instead
+            </button>
+          )}
+          <small>A photo helps find the item faster while billing.</small>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) set({ photo: await photoToDataUrl(file) });
+          }}
+        />
+      </div>
       <div className="seg wrap">
         {CATEGORIES.map((c) => (
           <button key={c.id} className={f.category === c.id ? 'on' : ''} style={{ '--c': c.color } as any} onClick={() => set({ category: c.id, group: groups(c.id)[0] || '' })}>
-            {c.emoji} {lang === 'ta' ? c.ta : c.label}
+            {lang === 'ta' ? c.ta : c.label}
           </button>
         ))}
       </div>
       <label className="field">
         {t('Name')}
-        <input autoFocus value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Glass Bangles (A grade)" />
+        <input autoFocus={!item.id} value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder="For example: Glass Bangles A Grade" />
       </label>
       <label className="field">
-        {t('Price')} (₹)
+        {t('Price')} in ₹
         <input inputMode="decimal" value={f.price || ''} onChange={(e) => set({ price: parseFloat(e.target.value) || 0 })} />
       </label>
       <div className="field">
-        Type / Group
+        Group
         {!newGroup ? (
           <div className="chips">
             {groups(f.category).map((g) => (
@@ -121,28 +216,34 @@ function ItemEditor({
                 {g}
               </button>
             ))}
-            <button className="chip" onClick={() => { setNewGroup(true); set({ group: '' }); }}>
-              ＋ New
+            <button
+              className="chip"
+              onClick={() => {
+                setNewGroup(true);
+                set({ group: '' });
+              }}
+            >
+              <Icon name="plus" size={16} /> New group
             </button>
           </div>
         ) : (
-          <input value={f.group} onChange={(e) => set({ group: e.target.value })} placeholder="e.g. Hair clips" />
+          <input value={f.group} onChange={(e) => set({ group: e.target.value })} placeholder="For example: Hair Clips" />
         )}
       </div>
       <label className="check">
-        <input type="checkbox" checked={!!f.fav} onChange={(e) => set({ fav: e.target.checked ? 1 : 0 })} /> ⭐ Show first (fast item)
+        <input type="checkbox" checked={!!f.fav} onChange={(e) => set({ fav: e.target.checked ? 1 : 0 })} /> Star it: show first while billing
       </label>
       <label className="check">
-        <input type="checkbox" checked={!f.active} onChange={(e) => set({ active: e.target.checked ? 0 : 1 })} /> Hide from billing (out of stock)
+        <input type="checkbox" checked={!f.active} onChange={(e) => set({ active: e.target.checked ? 0 : 1 })} /> Out of stock: hide from billing
       </label>
       <div className="row-btns">
         {item.id && (
           <button className="btn big danger" onClick={() => setAskDel(true)}>
-            🗑 {t('Delete')}
+            <Icon name="trash" /> {t('Delete')}
           </button>
         )}
         <button className="btn big primary" disabled={!valid} onClick={save}>
-          ✓ {t('Save')}
+          {t('Save')} item
         </button>
       </div>
       {askDel && (

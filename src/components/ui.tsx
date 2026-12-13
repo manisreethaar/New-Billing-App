@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { t } from '../i18n';
+import { Icon } from '../icons';
 
 export function Modal({
   title,
@@ -24,7 +25,7 @@ export function Modal({
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="close" onClick={onClose} aria-label="Close">
-            ✕
+            <Icon name="close" size={18} />
           </button>
         </div>
         <div className="modal-body">{children}</div>

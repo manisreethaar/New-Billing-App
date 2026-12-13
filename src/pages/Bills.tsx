@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { catInfo, db, dayKey, rupees, type Bill } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
+import { Icon } from '../icons';
 import { Confirm, Modal } from '../components/ui';
 import { fmtDate, PrintReceipt, shareWhatsApp } from '../components/Receipt';
 
@@ -63,18 +64,21 @@ export default function Bills() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>🧾 {t('Bills')}</h1>
-        <input className="search" placeholder="🔍 Bill no / name / phone" value={q} onChange={(e) => setQ(e.target.value)} />
+        <h1>{t('Bills')}</h1>
+        <label className="search-box light">
+          <Icon name="search" size={20} />
+          <input placeholder="Bill number, name or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
       </div>
 
       {!q && (
         <div className="day-nav">
-          <button className="btn ghost" onClick={() => shiftDay(-1)}>
-            ◀
+          <button className="icon-btn" aria-label="Previous day" onClick={() => shiftDay(-1)}>
+            <Icon name="back" />
           </button>
           <input type="date" value={day} max={dayKey()} onChange={(e) => e.target.value && setDay(e.target.value)} />
-          <button className="btn ghost" onClick={() => shiftDay(1)} disabled={day >= dayKey()}>
-            ▶
+          <button className="icon-btn" aria-label="Next day" onClick={() => shiftDay(1)} disabled={day >= dayKey()}>
+            <Icon name="next" />
           </button>
           {day !== dayKey() && (
             <button className="btn ghost" onClick={() => setDay(dayKey())}>
@@ -88,18 +92,18 @@ export default function Bills() {
         <div className="stat main">
           <span>{t('Sales')}</span>
           <b>{rupees(sum())}</b>
-          <small>{paid.length} bills</small>
+          <small>{paid.length} {paid.length === 1 ? 'bill' : 'bills'}</small>
         </div>
         <div className="stat">
-          <span>💵 {t('Cash')}</span>
+          <span><Icon name="cash" size={18} /> {t('Cash')}</span>
           <b>{rupees(sum('cash'))}</b>
         </div>
         <div className="stat">
-          <span>📱 UPI</span>
+          <span><Icon name="qr" size={18} /> UPI</span>
           <b>{rupees(sum('upi'))}</b>
         </div>
         <div className="stat">
-          <span>💳 {t('Card')}</span>
+          <span><Icon name="card" size={18} /> {t('Card')}</span>
           <b>{rupees(sum('card'))}</b>
         </div>
       </div>
@@ -113,7 +117,7 @@ export default function Bills() {
               {q && <small> {b.day}</small>}
             </span>
             <span className="bitems">
-              {b.customerName ? <b>{b.customerName} · </b> : null}
+              {b.customerName ? <b>{b.customerName}: </b> : null}
               {b.lines.map((l) => l.name).join(', ')}
             </span>
             <span className={'mode ' + b.payMode}>{b.payMode.toUpperCase()}</span>
@@ -126,9 +130,9 @@ export default function Bills() {
       {open && (
         <Modal title={`Bill #${open.billNo}`} onClose={() => setOpen(null)}>
           <div className="hint">
-            {fmtDate(open.createdAt)} · {open.payMode.toUpperCase()}
-            {open.customerName && ` · ${open.customerName}`}
-            {open.customerPhone && ` · ${open.customerPhone}`}
+            {fmtDate(open.createdAt)}, paid by {open.payMode.toUpperCase()}
+            {open.customerName && `, ${open.customerName}`}
+            {open.customerPhone && ` (${open.customerPhone})`}
           </div>
           {open.status === 'cancelled' && <p className="warn">This bill is CANCELLED. It is not counted in sales.</p>}
           <table className="tbl">
@@ -158,15 +162,15 @@ export default function Bills() {
           </table>
           <div className="row-btns">
             <button className="btn big ghost" onClick={() => setPrintBill(open)}>
-              🖨️ {t('Print')}
+              <Icon name="print" /> {t('Print')}
             </button>
             <button className="btn big whatsapp" onClick={() => shareWhatsApp(open, settings, open.customerPhone)}>
-              WhatsApp
+              <Icon name="chat" /> WhatsApp
             </button>
           </div>
           {open.status === 'paid' ? (
             <button className="btn ghost danger-text full" onClick={() => setAskCancel(true)}>
-              ✕ Cancel this bill (return / mistake)
+              Cancel this bill (return or mistake)
             </button>
           ) : (
             <button
@@ -176,7 +180,7 @@ export default function Bills() {
                 setOpen(null);
               }}
             >
-              ↺ Restore this bill
+              <Icon name="undo" size={18} /> Restore this bill
             </button>
           )}
         </Modal>
