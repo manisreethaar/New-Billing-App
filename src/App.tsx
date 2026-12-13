@@ -3,7 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import Billing from './pages/Billing';
 import Bills from './pages/Bills';
 import Reports from './pages/Reports';
-import Items from './pages/Items';
 import Expenses from './pages/Expenses';
 import Settings from './pages/Settings';
 import { db, dayKey, getSetting, rupees } from './db';
@@ -15,7 +14,6 @@ const PAGES = [
   { id: 'billing', icon: 'counter', label: 'Billing' },
   { id: 'bills', icon: 'receipt', label: 'Bills' },
   { id: 'reports', icon: 'chart', label: 'Reports' },
-  { id: 'items', icon: 'tray', label: 'Items' },
   { id: 'expenses', icon: 'wallet', label: 'Expenses' },
   { id: 'settings', icon: 'gear', label: 'Settings' }
 ] as const;
@@ -72,7 +70,6 @@ export default function App() {
         {page === 'billing' && <Billing />}
         {page === 'bills' && <Bills />}
         {page === 'reports' && <Reports />}
-        {page === 'items' && <Items />}
         {page === 'expenses' && <Expenses />}
         {page === 'settings' && <Settings />}
       </main>

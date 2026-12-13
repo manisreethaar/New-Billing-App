@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, catInfo, cleanCode, db, dayKey, groupOrder, rupees, saveBill, suggestedPrice, type Bill, type BillLine, type Category, type Item, type PayMode } from '../db';
+import { useEffect, useState } from 'react';
+import { CATEGORIES, COVERING_KINDS, cleanCode, codePrices, dayKey, rememberCodes, rupees, saveBill, type Bill, type BillLine, type Category, type PayMode } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Keypad, Modal, QrImage, Stepper, upiLink } from '../components/ui';
 import { PrintReceipt, shareWhatsApp } from '../components/Receipt';
-import { Art, Icon, ProductPic, artKeyFor } from '../icons';
+import { Art, Icon, ProductPic } from '../icons';
 
 interface Cart {
   id: number;
@@ -26,21 +25,24 @@ const loadCarts = (): Cart[] => {
 };
 const sumLines = (ls: BillLine[]) => ls.reduce((a, l) => a + l.price * l.qty, 0);
 
-type Tab = 'popular' | Category;
+const photo = (name: string) => `${import.meta.env.BASE_URL}photos/${name}.jpg`;
+const CAT_PHOTO: Record<Category, string> = { gold: 'necklace', fancy: 'bangle-red', imbom: 'ring', gift: 'giftbox' };
+/** Name printed on the bill for the three simple categories. */
+const LINE_NAME: Record<Category, string> = { gold: 'Covering', fancy: 'Fancy', imbom: 'Five Metal', gift: 'Gift' };
+
+function LinePic({ line }: { line: BillLine }) {
+  if (line.category === 'gold') return <ProductPic item={{ name: line.kind || line.name, group: 'Covering' }} size={30} />;
+  return <img className="pic-photo" src={photo(CAT_PHOTO[line.category])} alt="" />;
+}
 
 export default function Billing() {
   const { settings, toast } = useApp();
   const [carts, setCarts] = useState<Cart[]>(loadCarts);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [tab, setTab] = useState<Tab>('popular');
-  const [group, setGroup] = useState<string>('');
-  const [q, setQ] = useState('');
+  const [cat, setCat] = useState<Category>('gold');
   const [flash, setFlash] = useState<string>('');
   const [showCartMobile, setShowCartMobile] = useState(false);
 
-  const [customOpen, setCustomOpen] = useState(false);
-  const [codeOpen, setCodeOpen] = useState(false);
-  const [priceItem, setPriceItem] = useState<Item | null>(null);
   const [editLine, setEditLine] = useState<BillLine | null>(null);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [payMode, setPayMode] = useState<PayMode | null>(null);
@@ -48,6 +50,7 @@ export default function Billing() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [doneBill, setDoneBill] = useState<Bill | null>(null);
   const [printBill, setPrintBill] = useState<Bill | null>(null);
+  const popupOpen = !!(editLine || discountOpen || payMode || customerOpen || confirmClear || doneBill);
 
   useEffect(() => localStorage.setItem(CART_KEY, JSON.stringify(carts)), [carts]);
   const idx = Math.min(activeIdx, carts.length - 1);
@@ -58,38 +61,10 @@ export default function Billing() {
 
   const updateCart = (fn: (c: Cart) => Cart) => setCarts((cs) => cs.map((c, i) => (i === idx ? fn(c) : c)));
 
-  const allItems = useLiveQuery(() => db.items.toArray(), []);
-  const items = useMemo(() => (allItems || []).filter((i) => i.active), [allItems]);
-  const itemById = useMemo(() => new Map((allItems || []).map((i) => [i.id!, i])), [allItems]);
-
-  const groups = useMemo(() => {
-    if (tab === 'popular') return [];
-    const inCat = items.filter((i) => i.category === tab);
-    return groupOrder(tab, inCat.map((i) => i.group)).map((g) => ({ name: g, count: inCat.filter((i) => i.group === g).length }));
-  }, [items, tab]);
-
-  // what the shelf shows, already split into titled sections
-  const sections = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    // gold: cheapest first; fancy: the order of the shop display (bangles, chain, band, clip...)
-    const byPrice = (a: Item, b: Item) =>
-      (b.fav || 0) - (a.fav || 0) || (a.category === 'fancy' && b.category === 'fancy' ? (a.id || 0) - (b.id || 0) : a.price - b.price);
-    if (s) {
-      const hits = items.filter((i) => i.name.toLowerCase().includes(s) || i.group.toLowerCase().includes(s) || (i.code || '').toLowerCase().includes(s));
-      hits.sort((a, b) => Number((b.code || '').toLowerCase() === s) - Number((a.code || '').toLowerCase() === s) || byPrice(a, b));
-      return [{ title: hits.length ? `Results for “${q.trim()}”` : '', list: hits }];
-    }
-    if (tab === 'popular') {
-      const list = [...items].sort((a, b) => (b.fav || 0) - (a.fav || 0) || (b.sold || 0) - (a.sold || 0)).slice(0, 24);
-      return [{ title: 'Best sellers and starred items', list }];
-    }
-    const wanted = group ? groups.filter((g) => g.name === group) : groups;
-    return wanted.map((g) => ({ title: g.name, list: items.filter((i) => i.category === tab && i.group === g.name).sort(byPrice) }));
-  }, [items, tab, group, groups, q]);
-
   const addLine = (line: Omit<BillLine, 'key'>) => {
     updateCart((c) => {
-      const same = c.lines.find((l) => l.itemId && l.itemId === line.itemId && l.price === line.price);
+      // the same thing at the same price just goes up in quantity
+      const same = c.lines.find((l) => l.category === line.category && l.name === line.name && l.price === line.price);
       if (same) {
         setFlash(same.key);
         return { ...c, lines: c.lines.map((l) => (l === same ? { ...l, qty: l.qty + line.qty } : l)) };
@@ -98,12 +73,8 @@ export default function Billing() {
       setFlash(key);
       return { ...c, lines: [...c.lines, { ...line, key }] };
     });
-    setTimeout(() => setFlash(''), 500);
+    setTimeout(() => setFlash(''), 600);
   };
-
-  const addItem = (it: Item) => addLine({ itemId: it.id, name: it.name, category: it.category, price: it.price, qty: 1 });
-  // Fancy prices change from piece to piece, so ask the price; everything else is one tap
-  const onTile = (it: Item) => (it.category === 'fancy' ? setPriceItem(it) : addItem(it));
 
   const changeQty = (key: string, qty: number) =>
     updateCart((c) => ({ ...c, lines: c.lines.map((l) => (l.key === key ? { ...l, qty } : l)) }));
@@ -152,6 +123,7 @@ export default function Billing() {
       cashGiven,
       status: 'paid'
     });
+    await rememberCodes(cart.lines);
     setPayMode(null);
     setShowCartMobile(false);
     setDoneBill(bill);
@@ -172,12 +144,17 @@ export default function Billing() {
     return () => clearTimeout(id);
   }, [printBill]);
 
-  const catCount = (c: Category) => items.filter((i) => i.category === c).length;
-  const qtyInCart = (id?: number) => cart.lines.filter((l) => l.itemId === id).reduce((a, l) => a + l.qty, 0);
+  useEffect(() => {
+    if (!printBill) return;
+    const id = setTimeout(() => {
+      window.print();
+      setPrintBill(null);
+    }, 100);
+    return () => clearTimeout(id);
+  }, [printBill]);
 
   return (
     <div className="billing">
-      {/* ---------------- LEFT: the display tray ---------------- */}
       <section className="tray">
         <div className="tray-top">
           <div className="cust-tabs" role="tablist">
@@ -204,109 +181,18 @@ export default function Billing() {
               <Icon name="plus" size={18} /> {t('New customer')}
             </button>
           </div>
-          <label className="search-box">
-            <Icon name="search" size={20} />
-            <input placeholder={t('Search') + ' – bangle, clip, chain…'} value={q} onChange={(e) => setQ(e.target.value)} />
-            {q && (
-              <button aria-label="Clear search" onClick={() => setQ('')}>
-                <Icon name="close" size={16} />
-              </button>
-            )}
-          </label>
         </div>
 
-        <div className="cat-bar">
-          <nav className="cat-tabs" aria-label="Categories">
-            <button
-              className={'cat' + (tab === 'popular' && !q ? ' on' : '')}
-              style={{ '--c': '#7B1C3E' } as any}
-              onClick={() => {
-                setTab('popular');
-                setGroup('');
-                setQ('');
-              }}
-            >
-              <Icon name="star" size={16} />
-              <b>{t('Popular')}</b>
-            </button>
+        <div className="entry">
+          <nav className="cat-cards" aria-label="What was sold">
             {CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                className={'cat' + (tab === c.id && !q ? ' on' : '')}
-                style={{ '--c': c.color } as any}
-                onClick={() => {
-                  setTab(c.id);
-                  setGroup('');
-                  setQ('');
-                }}
-              >
-                <span className="dot" style={{ background: c.color }} />
-                <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
-                <small>{catCount(c.id)}</small>
+              <button key={c.id} className={'cat-card' + (cat === c.id ? ' on' : '')} onClick={() => setCat(c.id)}>
+                <img src={photo(CAT_PHOTO[c.id])} alt="" />
+                <span>{settings.lang === 'ta' ? c.ta : c.label}</span>
               </button>
             ))}
           </nav>
-        </div>
-
-        <div className="tray-body">
-          <div className="sub-bar">
-            {groups.length > 1 && !q ? (
-              <aside className="group-rail" style={{ '--c': catInfo(tab as Category).color } as any}>
-                <button className={'grp' + (!group ? ' on' : '')} onClick={() => setGroup('')}>
-                  <span className="grp-name">{t('All')}</span>
-                  <span className="grp-n">{groups.reduce((a, g) => a + g.count, 0)}</span>
-                </button>
-                {groups.map((g) => (
-                  <button key={g.name} className={'grp' + (group === g.name ? ' on' : '')} onClick={() => setGroup(g.name)}>
-                    <span className="grp-name">{g.name}</span>
-                    <span className="grp-n">{g.count}</span>
-                  </button>
-                ))}
-              </aside>
-            ) : (
-              <h3 className="sub-title">{sections[0]?.title}</h3>
-            )}
-            <div className="quick-actions">
-              {(tab === 'gold' || tab === 'popular') && !q && (
-                <button className="qa" onClick={() => setCodeOpen(true)}>
-                  <Icon name="code" size={20} /> Sales code
-                </button>
-              )}
-              <button className="qa" onClick={() => setCustomOpen(true)}>
-                <Icon name="keypad" size={20} /> {t('Type price')}
-              </button>
-            </div>
-          </div>
-
-          <div className="shelf">
-            {sections.map((sec) => (
-              <div className="shelf-sec" key={sec.title}>
-                {sec.title && sections.length > 1 && <h3 className="shelf-title">{sec.title}</h3>}
-                <div className="tiles">
-                  {sec.list.map((it) => {
-                    const n = qtyInCart(it.id);
-                    return (
-                      <button key={it.id} className={'tile' + (n > 0 ? ' in-bill' : '')} onClick={() => onTile(it)}>
-                        <span className="tile-media">
-                          <ProductPic item={it} size={56} />
-                          {n > 0 && <span className="badge">{n}</span>}
-                          {it.code && artKeyFor(it.name) !== 'tag' && <span className="code-chip">{it.code}</span>}
-                        </span>
-                        <span className="tile-body">
-                          <span className="tile-name">
-                            {it.fav ? <Icon name="star" size={13} className="tile-star" /> : null}
-                            {it.name}
-                          </span>
-                          <span className="tile-price">₹{it.price}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {sec.list.length === 0 && <p className="shelf-empty">Nothing matches. Use “{t('Type price')}” to bill it.</p>}
-              </div>
-            ))}
-          </div>
+          <EntryPanel key={cat} cat={cat} listen={!popupOpen} onAdd={addLine} />
         </div>
       </section>
 
@@ -335,11 +221,10 @@ export default function Billing() {
             </div>
           )}
           {cart.lines.map((l) => {
-            const it = l.itemId ? itemById.get(l.itemId) : undefined;
             return (
               <div key={l.key} className={'line' + (flash === l.key ? ' flash' : '')}>
                 <button className="line-pic" onClick={() => setEditLine(l)} aria-label={`Change ${l.name}`}>
-                  <ProductPic item={it || { name: l.name, group: '' }} size={30} />
+                  <LinePic line={l} />
                 </button>
                 <button className="line-name" onClick={() => setEditLine(l)}>
                   {l.name}
@@ -405,37 +290,6 @@ export default function Billing() {
       </button>
 
       {/* ---------------- popups ---------------- */}
-      {codeOpen && (
-        <CodeModal
-          items={allItems || []}
-          onClose={() => setCodeOpen(false)}
-          onAdd={(l) => {
-            addLine(l);
-            setCodeOpen(false);
-          }}
-        />
-      )}
-      {priceItem && (
-        <PriceModal
-          item={priceItem}
-          onClose={() => setPriceItem(null)}
-          onAdd={(price, qty) => {
-            addLine({ itemId: priceItem.id, name: priceItem.name, category: priceItem.category, price, qty });
-            setPriceItem(null);
-          }}
-        />
-      )}
-      {customOpen && (
-        <CustomItemModal
-          defaultCat={tab === 'popular' ? 'fancy' : tab}
-          lang={settings.lang}
-          onClose={() => setCustomOpen(false)}
-          onAdd={(l) => {
-            addLine(l);
-            setCustomOpen(false);
-          }}
-        />
-      )}
       {editLine && (
         <EditLineModal
           line={editLine}
@@ -520,37 +374,70 @@ export default function Billing() {
   );
 }
 
-/* ================= popups ================= */
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
-/** Fancy items: tap the item, confirm or type the price, add. */
-function PriceModal({ item, onClose, onAdd }: { item: Item; onClose: () => void; onAdd: (price: number, qty: number) => void }) {
-  const start = suggestedPrice(item);
-  const [price, setPrice] = useState(String(start));
+/**
+ * Where a sale is typed in.
+ * Covering: pick the piece, type its letter code and price.
+ * Fancy, Five Metal, Gifts: just the amount.
+ */
+function EntryPanel({ cat, listen, onAdd }: { cat: Category; listen: boolean; onAdd: (l: Omit<BillLine, 'key'>) => void }) {
+  const covering = cat === 'gold';
+  const [kind, setKind] = useState('');
+  const [code, setCode] = useState('');
+  const [price, setPrice] = useState('');
+  const [fresh, setFresh] = useState(false); // a remembered price is replaced by the first key typed
+  const [known, setKnown] = useState<Record<string, number>>({});
   const [qty, setQty] = useState(1);
-  const [fresh, setFresh] = useState(true); // the first key typed replaces the suggested price
   const p = parseFloat(price) || 0;
-  const ci = catInfo(item.category);
-  const chips = [...new Set([...(item.prices || []), item.price])].slice(0, 5);
-  return (
-    <Modal title={item.name} onClose={onClose}>
-      <div className="price-head" style={{ '--c': ci.color, '--tint': ci.tint } as any}>
-        <span className="pic">
-          <ProductPic item={item} size={48} />
-        </span>
-        <div>
-          <b>Price for one</b>
-          <small>Type a new price or tap one below</small>
-        </div>
-      </div>
-      <div className="quick">
-        {chips.map((c) => (
-          <button key={c} className={'chip big' + (p === c ? ' on' : '')} onClick={() => { setPrice(String(c)); setFresh(false); }}>
-            ₹{c}
-          </button>
-        ))}
-      </div>
-      <div className="display">₹ {price || '0'}</div>
+  const ready = p > 0 && (!covering || !!kind);
+
+  useEffect(() => {
+    if (covering) codePrices().then(setKnown);
+  }, [covering]);
+
+  const typeCode = (next: string) => {
+    const c = cleanCode(next);
+    setCode(c);
+    if (known[c]) {
+      setPrice(String(known[c]));
+      setFresh(true);
+    } else if (fresh) {
+      setPrice('');
+      setFresh(false);
+    }
+  };
+
+  const add = () => {
+    if (!ready) return;
+    const name = covering ? [kind, code].filter(Boolean).join(' ') : LINE_NAME[cat];
+    onAdd({ name, category: cat, price: p, qty, ...(covering ? { kind, code: code || undefined } : {}) });
+    if (covering && code) setKnown((k) => ({ ...k, [code]: p }));
+    setCode('');
+    setPrice('');
+    setFresh(false);
+    setQty(1);
+  };
+
+  // a keyboard works too: letters for the code, numbers for the price, Enter to add
+  useEffect(() => {
+    if (!listen) return;
+    const h = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Enter') add();
+      else if (covering && /^[a-zA-Z]$/.test(e.key)) typeCode(code + e.key);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
+
+  const priceBox = (
+    <div className="entry-col">
+      <div className="entry-label">{covering ? 'Price' : 'Amount'}</div>
+      <div className={'display' + (fresh ? ' suggested' : '')}>₹ {price || '0'}</div>
       <Keypad
+        listen={listen}
         value={price}
         onChange={(v) => {
           if (fresh) {
@@ -559,181 +446,50 @@ function PriceModal({ item, onClose, onAdd }: { item: Item; onClose: () => void;
           } else setPrice(v);
         }}
       />
-      <div className="qty-row">
-        <span>{t('Qty')}</span>
-        <Stepper value={qty} onChange={setQty} />
-      </div>
-      <button className="btn big primary full" disabled={p <= 0} onClick={() => onAdd(p, qty)}>
-        {t('Add')} ₹{p * qty}
-      </button>
-    </Modal>
+    </div>
   );
-}
-
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-
-/** Gold covering: type the 2 to 3 letter sales code written on the piece. */
-function CodeModal({ items, onClose, onAdd }: { items: Item[]; onClose: () => void; onAdd: (l: Omit<BillLine, 'key'>) => void }) {
-  const [code, setCode] = useState('');
-  const [step, setStep] = useState<'code' | 'price'>('code');
-  const [price, setPrice] = useState('');
-  const [fresh, setFresh] = useState(true);
-  const [qty, setQty] = useState(1);
-  const [remember, setRemember] = useState(true);
-  const match = code ? items.find((i) => i.code === code) : undefined;
-  const p = parseFloat(price) || 0;
-  const lineName = (it?: Item) => (it && !it.name.toUpperCase().includes(code) ? `${it.name} ${code}` : it?.name || `Gold ${code}`);
-
-  const type = (k: string) => setCode((c) => cleanCode(c + k));
-  useEffect(() => {
-    if (step !== 'code') return;
-    const h = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (/^[a-zA-Z0-9]$/.test(e.key)) type(e.key);
-      else if (e.key === 'Backspace') setCode((c) => c.slice(0, -1));
-      else if (e.key === 'Enter') document.getElementById('code-go')?.click();
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [step]);
-
-  const addMatched = () => match && onAdd({ itemId: match.id, name: lineName(match), category: 'gold', price: suggestedPrice(match), qty });
-  const goPrice = () => {
-    setPrice(match ? String(suggestedPrice(match)) : '');
-    setFresh(true);
-    setStep('price');
-  };
-  const addTyped = async () => {
-    let itemId = match?.id;
-    if (!match && remember) {
-      itemId = await db.items.add({ name: `Gold ${code}`, category: 'gold', group: 'Sales codes', code, price: p, active: 1, sold: 0 });
-    }
-    onAdd({ itemId, name: lineName(match), category: 'gold', price: p, qty });
-  };
 
   return (
-    <Modal title="Sales code" onClose={onClose}>
-      {step === 'code' ? (
-        <>
-          <div className="code-display">{code || <span className="ph">Type the code on the tag</span>}</div>
-          <div className="letters">
-            {LETTERS.map((l) => (
-              <button key={l} className="letter" onClick={() => type(l)}>
-                {l}
-              </button>
-            ))}
-            <button className="letter wide" onClick={() => setCode((c) => c.slice(0, -1))} aria-label="Delete last letter">
-              <Icon name="back" size={20} />
+    <div className={'entry-panel' + (covering ? ' covering' : '')}>
+      {covering && (
+        <div className="kinds" role="radiogroup" aria-label="Item">
+          {COVERING_KINDS.map((k) => (
+            <button key={k} role="radio" aria-checked={kind === k} className={'kind' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>
+              {k}
             </button>
-          </div>
-          {match && (
-            <div className="code-match" style={{ '--c': catInfo('gold').color } as any}>
-              <span className="pic">
-                <ProductPic item={match} size={34} />
-              </span>
-              <div style={{ flex: 1 }}>
-                <b>{match.name}</b>
-                <div>₹{suggestedPrice(match)}</div>
-              </div>
-              <Stepper value={qty} onChange={setQty} />
-            </div>
-          )}
-          {code && !match && <div className="code-match new">New code. Enter its price on the next screen.</div>}
-          <div className="row-btns">
-            {match ? (
-              <>
-                <button className="btn big ghost" onClick={goPrice}>
-                  Change price
-                </button>
-                <button id="code-go" className="btn big primary" onClick={addMatched}>
-                  {t('Add')} ₹{suggestedPrice(match) * qty}
-                </button>
-              </>
-            ) : (
-              <button id="code-go" className="btn big primary" disabled={!code} onClick={goPrice}>
-                Next: price
-              </button>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="code-display" style={{ minHeight: 64, fontSize: '2rem' }}>{code}</div>
-          <div className="display">₹ {price || '0'}</div>
-          <Keypad
-            value={price}
-            onChange={(v) => {
-              if (fresh) {
-                setFresh(false);
-                setPrice(v.length > price.length ? v.slice(price.length) : '');
-              } else setPrice(v);
-            }}
-          />
-          <div className="qty-row">
-            <span>{t('Qty')}</span>
-            <Stepper value={qty} onChange={setQty} />
-          </div>
-          {!match && (
-            <label className="check">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember {code} and this price for next time
-            </label>
-          )}
-          <div className="row-btns">
-            <button className="btn big ghost" onClick={() => setStep('code')}>
-              <Icon name="back" size={20} /> Code
-            </button>
-            <button className="btn big primary" disabled={p <= 0} onClick={addTyped}>
-              {t('Add')} ₹{p * qty}
-            </button>
-          </div>
-        </>
+          ))}
+        </div>
       )}
-    </Modal>
-  );
-}
-
-function CustomItemModal({
-  defaultCat,
-  lang,
-  onClose,
-  onAdd
-}: {
-  defaultCat: Category;
-  lang: string;
-  onClose: () => void;
-  onAdd: (l: Omit<BillLine, 'key'>) => void;
-}) {
-  const [cat, setCat] = useState<Category>(defaultCat);
-  const [price, setPrice] = useState('');
-  const [qty, setQty] = useState(1);
-  const [name, setName] = useState('');
-  const p = parseFloat(price) || 0;
-  const info = catInfo(cat);
-  return (
-    <Modal title={t('Type price')} onClose={onClose}>
-      <div className="seg">
-        {CATEGORIES.map((c) => (
-          <button key={c.id} className={cat === c.id ? 'on' : ''} style={{ '--c': c.color } as any} onClick={() => setCat(c.id)}>
-            {lang === 'ta' ? c.ta : c.label}
-          </button>
-        ))}
+      <div className="entry-grid">
+        {covering && (
+          <div className="entry-col">
+            <div className="entry-label">
+              Code {known[code] ? <span className="entry-known">Last sold at ₹{known[code]}</span> : null}
+            </div>
+            <div className="code-display">{code || <span className="ph">Letters on the tag</span>}</div>
+            <div className="letters">
+              {LETTERS.map((l) => (
+                <button key={l} className="letter" onClick={() => typeCode(code + l)}>
+                  {l}
+                </button>
+              ))}
+              <button className="letter wide" aria-label="Delete letter" onClick={() => typeCode(code.slice(0, -1))}>
+                <Icon name="back" size={20} />
+              </button>
+            </div>
+          </div>
+        )}
+        {priceBox}
       </div>
-      <div className="display">₹ {price || '0'}</div>
-      <Keypad value={price} onChange={setPrice} />
-      <div className="qty-row">
-        <span>{t('Qty')}</span>
-        <Stepper value={qty} onChange={setQty} />
+      <div className="entry-foot">
+        <span className="entry-qty">
+          {t('Qty')} <Stepper value={qty} onChange={setQty} />
+        </span>
+        <button className="btn big primary add-btn" disabled={!ready} onClick={add}>
+          {covering && !kind ? 'Choose the item first' : <>Add to bill{p > 0 && ` ₹${p * qty}`}</>}
+        </button>
       </div>
-      <input className="name-input" placeholder={`Item name (optional) – default “${info.label} item”`} value={name} onChange={(e) => setName(e.target.value)} />
-      <button
-        className="btn big primary full"
-        disabled={p <= 0}
-        onClick={() => onAdd({ name: name.trim() || `${info.label} item`, category: cat, price: p, qty })}
-      >
-        {t('Add')} {p > 0 && `₹${p * qty}`}
-      </button>
-    </Modal>
+    </div>
   );
 }
 

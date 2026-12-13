@@ -24,6 +24,8 @@ export interface BillLine {
   category: Category;
   price: number;
   qty: number;
+  kind?: string; // covering only: Chain, Earring, Ring...
+  code?: string; // covering only: the letter code on the tag, e.g. "AX"
 }
 
 export interface Bill {
@@ -78,11 +80,31 @@ class ShopDB extends Dexie {
 export const db = new ShopDB();
 
 export const CATEGORIES: { id: Category; label: string; ta: string; color: string; tint: string }[] = [
-  { id: 'gold', label: 'Gold Covering', ta: 'கவரிங்', color: '#A87A12', tint: '#F6EBCF' },
+  { id: 'gold', label: 'Covering', ta: 'கவரிங்', color: '#A87A12', tint: '#F6EBCF' },
   { id: 'fancy', label: 'Fancy', ta: 'ஃபேன்ஸி', color: '#B3195A', tint: '#F8DDE8' },
-  { id: 'imbom', label: 'Imbom', ta: 'ஐம்பொன்', color: '#8C4A2F', tint: '#F1DFD3' },
-  { id: 'gift', label: 'Gift Items', ta: 'பரிசு பொருட்கள்', color: '#1D6F7F', tint: '#D8ECEF' }
+  { id: 'imbom', label: 'Five Metal', ta: 'ஐம்பொன்', color: '#8C4A2F', tint: '#F1DFD3' },
+  { id: 'gift', label: 'Gifts', ta: 'பரிசு பொருட்கள்', color: '#1D6F7F', tint: '#D8ECEF' }
 ];
+/** What a covering piece can be. The bill line reads e.g. "Chain AX". */
+export const COVERING_KINDS = ['Chain', 'Earring', 'Ring', 'Bangle', 'Necklace', 'Other'];
+
+/** Last price used for each covering code, so the next "AX" fills its price by itself. */
+export async function codePrices(): Promise<Record<string, number>> {
+  const saved = await getSetting<Record<string, number> | null>('codePrices', null);
+  if (saved) return saved;
+  // first run: pick up codes saved on items earlier
+  const map: Record<string, number> = {};
+  (await db.items.toArray()).forEach((i) => i.code && (map[i.code] = i.price));
+  return map;
+}
+export async function rememberCodes(lines: BillLine[]) {
+  const coded = lines.filter((l) => l.code);
+  if (!coded.length) return;
+  const map = await codePrices();
+  coded.forEach((l) => (map[l.code!] = l.price));
+  await setSetting('codePrices', map);
+}
+
 export const catInfo = (c: Category) => CATEGORIES.find((x) => x.id === c)!;
 
 export const EXPENSE_KINDS = ['Stock Purchase', 'Rent', 'Salary', 'Electricity', 'Transport', 'Tea / Snacks', 'Other'];

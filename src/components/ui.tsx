@@ -38,11 +38,13 @@ export function Modal({
 export function Keypad({
   value,
   onChange,
-  allowDot = true
+  allowDot = true,
+  listen = true
 }: {
   value: string;
   onChange: (v: string) => void;
   allowDot?: boolean;
+  listen?: boolean; // turn off when a popup above has its own keypad
 }) {
   const press = (k: string) => {
     if (k === '⌫') return onChange(value.slice(0, -1));
@@ -53,6 +55,7 @@ export function Keypad({
     onChange(value + k);
   };
   useEffect(() => {
+    if (!listen) return;
     const h = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

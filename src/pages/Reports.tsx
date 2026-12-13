@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { CATEGORIES, db, dayKey, pad, rupees } from '../db';
+import { CATEGORIES, COVERING_KINDS, catInfo, db, dayKey, pad, rupees } from '../db';
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Icon } from '../icons';
@@ -58,6 +58,7 @@ export default function Reports() {
     bills.forEach((b) => (byMode[b.payMode] += b.total));
     const byCat: Record<string, number> = {};
     const byItem: Record<string, { qty: number; amt: number }> = {};
+    const byKind: Record<string, { qty: number; amt: number }> = {};
     bills.forEach((b) => {
       // spread bill discount across lines proportionally so category totals add up to sales
       const f = b.subtotal ? b.total / b.subtotal : 1;
@@ -67,6 +68,12 @@ export default function Reports() {
         byItem[k] = byItem[k] || { qty: 0, amt: 0 };
         byItem[k].qty += l.qty;
         byItem[k].amt += l.price * l.qty * f;
+        if (l.category === 'gold') {
+          const kk = l.kind || 'Other';
+          byKind[kk] = byKind[kk] || { qty: 0, amt: 0 };
+          byKind[kk].qty += l.qty;
+          byKind[kk].amt += l.price * l.qty * f;
+        }
       });
     });
     const top = Object.entries(byItem)
@@ -105,12 +112,12 @@ export default function Reports() {
         if (x) x.v += b.total;
       });
     }
-    return { sales, discount, exp, byMode, byCat, top, buckets, count: bills.length };
+    return { sales, discount, exp, byMode, byCat, byKind, top, buckets, count: bills.length };
   }, [data, start, end, period]);
 
   const exportCsv = async () => {
     const bills = await db.bills.where('day').between(start, end, true, true).toArray();
-    const rows = [['Bill No', 'Date', 'Time', 'Customer', 'Phone', 'Item', 'Category', 'Qty', 'Rate', 'Amount', 'Bill Discount', 'Bill Total', 'Payment', 'Status']];
+    const rows = [['Bill No', 'Date', 'Time', 'Customer', 'Phone', 'Category', 'Item', 'Code', 'Qty', 'Rate', 'Amount', 'Bill Discount', 'Bill Total', 'Payment', 'Status']];
     bills.forEach((b) =>
       b.lines.forEach((l, i) =>
         rows.push([
@@ -119,8 +126,9 @@ export default function Reports() {
           new Date(b.createdAt).toLocaleTimeString('en-IN'),
           b.customerName || '',
           b.customerPhone || '',
-          l.name,
-          l.category,
+          catInfo(l.category).label,
+          l.kind || l.name,
+          l.code || '',
           String(l.qty),
           String(l.price),
           String(l.qty * l.price),
@@ -235,22 +243,37 @@ export default function Reports() {
             </div>
           </div>
 
-          <div className="card">
-            <h3>Top selling items</h3>
-            {r.top.length === 0 && <p className="empty">No sales yet.</p>}
-            <table className="tbl">
-              <tbody>
-                {r.top.map(([name, v], i) => (
-                  <tr key={name}>
-                    <td>
-                      {i + 1}. {name}
-                    </td>
-                    <td>{v.qty} sold</td>
-                    <td className="r">{rupees(Math.round(v.amt))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="cards2">
+            <div className="card">
+              <h3>Covering sold, by item</h3>
+              {Object.keys(r.byKind).length === 0 && <p className="empty">No covering sold.</p>}
+              <table className="tbl">
+                <tbody>
+                  {COVERING_KINDS.filter((k) => r.byKind[k]).map((k) => (
+                    <tr key={k}>
+                      <td>{k}</td>
+                      <td>{r.byKind[k].qty} sold</td>
+                      <td className="r">{rupees(Math.round(r.byKind[k].amt))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="card">
+              <h3>Most sold</h3>
+              {r.top.length === 0 && <p className="empty">No sales yet.</p>}
+              <table className="tbl">
+                <tbody>
+                  {r.top.map(([name, v]) => (
+                    <tr key={name}>
+                      <td>{name}</td>
+                      <td>{v.qty} sold</td>
+                      <td className="r">{rupees(Math.round(v.amt))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}
