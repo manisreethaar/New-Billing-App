@@ -11,7 +11,7 @@ It is built for one person to bill many customers quickly, with no technical kno
 
 | Need | How the app handles it |
 |---|---|
-| Bill fast | Products appear as price tags on a velvet display tray, grouped by category (Gold Covering, Fancy, Imbom, Gift) and then by group (Bangles, Chains, Hair Accessories…). **One tap adds an item. Tap again to add one more.** Popular shows the best sellers and starred items first. |
+| Bill fast | Products appear as price tags on a light pearl display tray, grouped by category (Gold Covering, Fancy, Imbom, Gift) and then by group (Bangles, Chains, Hair Accessories…). **One tap adds an item. Tap again to add one more.** Popular shows the best sellers and starred items first. |
 | Product pictures | Every product has a drawn icon (jhumka, bangle, clip, clutch, diya…). In Items, **Take photo** replaces it with a real photo from the tablet camera. |
 | Hundreds of small items | You don’t need to add every item. The **“Type price”** tile opens a big keypad: type the price, choose the category, then press Add. Reports still group it by category. |
 | Find an item | Search box at the top (for example “clip”, “bangle”). |
