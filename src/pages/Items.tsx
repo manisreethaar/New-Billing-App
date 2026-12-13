@@ -4,7 +4,7 @@ import { CATEGORIES, catInfo, cleanCode, db, groupOrder, type Category, type Ite
 import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Modal } from '../components/ui';
-import { Art, CATEGORY_ART, Icon, ProductPic, artKeyFor, photoToDataUrl } from '../icons';
+import { Art, Icon, ProductPic, artKeyFor, photoToDataUrl } from '../icons';
 
 export default function Items() {
   const { settings, toast } = useApp();
@@ -44,7 +44,7 @@ export default function Items() {
         </button>
       </div>
 
-      <nav className="cat-ribbon light">
+      <nav className="cat-tabs wide">
         {CATEGORIES.map((c) => (
           <button
             key={c.id}
@@ -55,28 +55,14 @@ export default function Items() {
               setQ('');
             }}
           >
-            <span className="cat-art">
-              <Art k={CATEGORY_ART[c.id]} size={34} />
-            </span>
-            <span className="cat-text">
-              <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
-              <small>
-                {items.filter((i) => i.category === c.id).length} items{groupsFor(c.id).length > 1 ? `, ${groupsFor(c.id).length} groups` : ''}
-              </small>
-            </span>
+            <span className="dot" style={{ background: c.color }} />
+            <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
+            <small>{items.filter((i) => i.category === c.id).length}</small>
           </button>
         ))}
       </nav>
 
-      {!q && (
-        <div className="cat-banner" style={{ '--c': info.color, '--tint': info.tint } as any}>
-          <Art k={CATEGORY_ART[cat]} size={56} />
-          <div>
-            <h2>{settings.lang === 'ta' ? info.ta : info.label}</h2>
-            <p>Tap a product to change its price, name or photo. Starred products come first on the billing screen.</p>
-          </div>
-        </div>
-      )}
+      {!q && <p className="hint page-note">Tap a product to change its price, name or photo. Starred products come first on the billing screen.</p>}
 
       {sections.map((sec) => {
         const ci = catInfo(sec.cat);

@@ -5,7 +5,7 @@ import { useApp } from '../store';
 import { t } from '../i18n';
 import { Confirm, Keypad, Modal, QrImage, Stepper, upiLink } from '../components/ui';
 import { PrintReceipt, shareWhatsApp } from '../components/Receipt';
-import { Art, CATEGORY_ART, Icon, ProductPic, artKeyFor } from '../icons';
+import { Art, Icon, ProductPic, artKeyFor } from '../icons';
 
 interface Cart {
   id: number;
@@ -215,103 +215,90 @@ export default function Billing() {
           </label>
         </div>
 
-        <nav className="cat-ribbon">
-          <button
-            className={'cat' + (tab === 'popular' && !q ? ' on' : '')}
-            style={{ '--c': '#C8A04A', '--tint': '#F5EAD0' } as any}
-            onClick={() => {
-              setTab('popular');
-              setGroup('');
-              setQ('');
-            }}
-          >
-            <span className="cat-art">
-              <Icon name="sparkle" size={26} />
-            </span>
-            <span className="cat-text">
-              <b>{t('Popular')}</b>
-              <small>Quick picks</small>
-            </span>
-          </button>
-          {CATEGORIES.map((c) => (
+        <div className="cat-bar">
+          <nav className="cat-tabs" aria-label="Categories">
             <button
-              key={c.id}
-              className={'cat' + (tab === c.id && !q ? ' on' : '')}
-              style={{ '--c': c.color, '--tint': c.tint } as any}
+              className={'cat' + (tab === 'popular' && !q ? ' on' : '')}
+              style={{ '--c': '#7B1C3E' } as any}
               onClick={() => {
-                setTab(c.id);
+                setTab('popular');
                 setGroup('');
                 setQ('');
               }}
             >
-              <span className="cat-art">
-                <Art k={CATEGORY_ART[c.id]} size={34} />
-              </span>
-              <span className="cat-text">
-                <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
-                <small>{catCount(c.id)} items</small>
-              </span>
+              <Icon name="star" size={16} />
+              <b>{t('Popular')}</b>
             </button>
-          ))}
-        </nav>
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                className={'cat' + (tab === c.id && !q ? ' on' : '')}
+                style={{ '--c': c.color } as any}
+                onClick={() => {
+                  setTab(c.id);
+                  setGroup('');
+                  setQ('');
+                }}
+              >
+                <span className="dot" style={{ background: c.color }} />
+                <b>{settings.lang === 'ta' ? c.ta : c.label}</b>
+                <small>{catCount(c.id)}</small>
+              </button>
+            ))}
+          </nav>
+        </div>
 
         <div className="tray-body">
-          {groups.length > 1 && !q && (
-            <aside className="group-rail" style={{ '--c': catInfo(tab as Category).color } as any}>
-              <button className={'grp' + (!group ? ' on' : '')} onClick={() => setGroup('')}>
-                <span className="grp-name">{t('All')}</span>
-                <span className="grp-n">{groups.reduce((a, g) => a + g.count, 0)}</span>
-              </button>
-              {groups.map((g) => (
-                <button key={g.name} className={'grp' + (group === g.name ? ' on' : '')} onClick={() => setGroup(g.name)}>
-                  <span className="grp-name">{g.name}</span>
-                  <span className="grp-n">{g.count}</span>
+          <div className="sub-bar">
+            {groups.length > 1 && !q ? (
+              <aside className="group-rail" style={{ '--c': catInfo(tab as Category).color } as any}>
+                <button className={'grp' + (!group ? ' on' : '')} onClick={() => setGroup('')}>
+                  <span className="grp-name">{t('All')}</span>
+                  <span className="grp-n">{groups.reduce((a, g) => a + g.count, 0)}</span>
                 </button>
-              ))}
-            </aside>
-          )}
-
-          <div className="shelf">
-            <div className="actions-row">
+                {groups.map((g) => (
+                  <button key={g.name} className={'grp' + (group === g.name ? ' on' : '')} onClick={() => setGroup(g.name)}>
+                    <span className="grp-name">{g.name}</span>
+                    <span className="grp-n">{g.count}</span>
+                  </button>
+                ))}
+              </aside>
+            ) : (
+              <h3 className="sub-title">{sections[0]?.title}</h3>
+            )}
+            <div className="quick-actions">
               {(tab === 'gold' || tab === 'popular') && !q && (
-                <button className="tag tag-custom tag-code" onClick={() => setCodeOpen(true)}>
-                  <span className="tag-pic">
-                    <Icon name="code" size={30} />
-                  </span>
-                  <span className="tag-name">Sales code</span>
-                  <span className="tag-note">Type the code, like AX</span>
+                <button className="qa" onClick={() => setCodeOpen(true)}>
+                  <Icon name="code" size={20} /> Sales code
                 </button>
               )}
-              <button className="tag tag-custom" onClick={() => setCustomOpen(true)}>
-                <span className="tag-pic">
-                  <Icon name="keypad" size={30} />
-                </span>
-                <span className="tag-name">{t('Type price')}</span>
-                <span className="tag-note">Any item not listed</span>
+              <button className="qa" onClick={() => setCustomOpen(true)}>
+                <Icon name="keypad" size={20} /> {t('Type price')}
               </button>
             </div>
+          </div>
+
+          <div className="shelf">
             {sections.map((sec) => (
               <div className="shelf-sec" key={sec.title}>
-                {sec.title && <h3 className="shelf-title">{sec.title}</h3>}
-                <div className="tags">
+                {sec.title && sections.length > 1 && <h3 className="shelf-title">{sec.title}</h3>}
+                <div className="tiles">
                   {sec.list.map((it) => {
                     const n = qtyInCart(it.id);
-                    const ci = catInfo(it.category);
                     return (
-                      <button key={it.id} className="tag" style={{ '--c': ci.color, '--tint': ci.tint } as any} onClick={() => onTile(it)}>
-                        <span className="tag-hole" />
-                        {it.code && artKeyFor(it.name) !== 'tag' && <span className="code-chip">{it.code}</span>}
-                        {n > 0 && <span className="badge">{n}</span>}
-                        {it.fav ? (
-                          <span className="tag-star" aria-label="starred">
-                            <Icon name="star" size={14} />
-                          </span>
-                        ) : null}
-                        <span className="tag-pic">
-                          <ProductPic item={it} size={64} />
+                      <button key={it.id} className={'tile' + (n > 0 ? ' in-bill' : '')} onClick={() => onTile(it)}>
+                        <span className="tile-media">
+                          <ProductPic item={it} size={56} />
+                          {n > 0 && <span className="badge">{n}</span>}
+                          {it.code && artKeyFor(it.name) !== 'tag' && <span className="code-chip">{it.code}</span>}
                         </span>
-                        <span className="tag-name">{it.name}</span>
-                        <span className="tag-price">₹{it.price}</span>
+                        <span className="tile-body">
+                          <span className="tile-name">
+                            {it.fav ? <Icon name="star" size={13} className="tile-star" /> : null}
+                            {it.name}
+                          </span>
+                          <span className="tile-price">₹{it.price}</span>
+                        </span>
                       </button>
                     );
                   })}
@@ -348,26 +335,25 @@ export default function Billing() {
             </div>
           )}
           {cart.lines.map((l) => {
-            const ci = catInfo(l.category);
             const it = l.itemId ? itemById.get(l.itemId) : undefined;
             return (
-              <div key={l.key} className={'line' + (flash === l.key ? ' flash' : '')} style={{ '--c': ci.color, '--tint': ci.tint } as any}>
-                <button className="line-info" onClick={() => setEditLine(l)}>
-                  <span className="line-pic">
-                    <ProductPic item={it || { name: l.name, group: '' }} size={30} />
-                  </span>
-                  <span className="line-text">
-                    <span className="line-name">{l.name}</span>
-                    <span className="line-price">
-                      ₹{l.price} each <Icon name="pencil" size={13} />
-                    </span>
-                  </span>
+              <div key={l.key} className={'line' + (flash === l.key ? ' flash' : '')}>
+                <button className="line-pic" onClick={() => setEditLine(l)} aria-label={`Change ${l.name}`}>
+                  <ProductPic item={it || { name: l.name, group: '' }} size={30} />
                 </button>
-                <Stepper value={l.qty} onChange={(n) => changeQty(l.key, n)} />
+                <button className="line-name" onClick={() => setEditLine(l)}>
+                  {l.name}
+                </button>
                 <span className="line-total">₹{l.price * l.qty}</span>
-                <button className="del" onClick={() => removeLine(l.key)} aria-label={`Remove ${l.name}`}>
-                  <Icon name="trash" size={20} />
+                <button className="line-price" onClick={() => setEditLine(l)}>
+                  ₹{l.price} each <Icon name="pencil" size={13} />
                 </button>
+                <span className="line-ctl">
+                  <Stepper value={l.qty} onChange={(n) => changeQty(l.key, n)} />
+                  <button className="del" onClick={() => removeLine(l.key)} aria-label={`Remove ${l.name}`}>
+                    <Icon name="trash" size={20} />
+                  </button>
+                </span>
               </div>
             );
           })}
